@@ -189,6 +189,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const {
+      convite_token,
       nome_completo,
       nome_comercial,
       razao_social,
@@ -206,6 +207,55 @@ export async function POST(request: Request) {
       pais,
       turnstileToken,
     } = body;
+
+    // Validate Onboarding Invite Token (Invitation-only security)
+    const authUser = await getAuthenticatedUser(request);
+    const isAdminUser = isUserAdmin(authUser);
+
+    let convite: any = null;
+    if (!isAdminUser) {
+      if (!convite_token || typeof convite_token !== "string" || !convite_token.trim()) {
+        return NextResponse.json(
+          { detail: "Acesso restrito. O onboarding exige um link de convite válido emitido pela administração da Cosmo Alma TV." },
+          { status: 403 }
+        );
+      }
+
+      const { data: conviteData, error: conviteError } = await supabase
+        .from("convites_onboarding")
+        .select("*")
+        .eq("token", convite_token.trim())
+        .maybeSingle();
+
+      if (conviteError || !conviteData) {
+        return NextResponse.json(
+          { detail: "Convite de onboarding não encontrado ou inválido." },
+          { status: 403 }
+        );
+      }
+
+      if (conviteData.usado) {
+        return NextResponse.json(
+          { detail: "Este link de convite já foi utilizado para outro cadastro." },
+          { status: 403 }
+        );
+      }
+
+      if (new Date() > new Date(conviteData.expira_em)) {
+        return NextResponse.json(
+          { detail: "Este link de convite expirou. Solicite um novo à administração." },
+          { status: 403 }
+        );
+      }
+
+      if (conviteData.email && conviteData.email.toLowerCase() !== (email || "").trim().toLowerCase()) {
+        return NextResponse.json(
+          { detail: `Este convite foi emitido exclusivamente para o e-mail: ${conviteData.email}.` },
+          { status: 403 }
+        );
+      }
+      convite = conviteData;
+    }
 
     // Validate Turnstile Token
     if (!turnstileToken) {
@@ -361,6 +411,22 @@ export async function POST(request: Request) {
     if (insertError) {
       console.error("Database insert error:", insertError);
       return NextResponse.json({ detail: insertError.message }, { status: 500 });
+    }
+
+    // Mark invite as used if provided
+    if (convite) {
+      try {
+        await supabase
+          .from("convites_onboarding")
+          .update({
+            usado: true,
+            usado_em: new Date().toISOString(),
+            condomino_id: newCondomino.id
+          })
+          .eq("id", convite.id);
+      } catch (inviteUpdateErr) {
+        console.error("Erro ao marcar convite como usado:", inviteUpdateErr);
+      }
     }
 
     // Send email notification to administrators (non-blocking)

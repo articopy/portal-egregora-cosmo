@@ -39,6 +39,171 @@
   font-family: var(--font-body);
 }
 
+:global(html.light) .appContainer {
+  --bg-primary: #f8fafc;
+  --bg-secondary: #ffffff;
+  --bg-card: #ffffff;
+  --bg-input: #ffffff;
+  --border-color: #cbd5e1;
+  --border-focus: #7b2cbf;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+:global(html.light) .paneContent {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+:global(html.light) .editableTextarea {
+  color: #0f172a !important;
+  background: #ffffff !important;
+}
+
+:global(html.light) .emptyState {
+  background: #f8fafc !important;
+  color: #334155 !important;
+}
+
+:global(html.light) .emptyState p {
+  color: #1e293b !important;
+  font-weight: 600 !important;
+  font-size: 0.95rem !important;
+}
+
+:global(html.light) .paneTitle {
+  color: #0f172a !important;
+  font-weight: 700 !important;
+}
+
+:global(html.light) .tabs {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+
+:global(html.light) .tabBtn {
+  color: #475569 !important;
+  font-weight: 700 !important;
+}
+
+:global(html.light) .tabBtn:hover {
+  color: #0f172a !important;
+  background: #e2e8f0 !important;
+}
+
+:global(html.light) .tabBtn.active {
+  color: #ffffff !important;
+  background: #7e22ce !important;
+  box-shadow: 0 2px 8px rgba(126, 34, 206, 0.3) !important;
+}
+
+:global(html.light) .btnSecondary {
+  background: #ffffff !important;
+  color: #1e293b !important;
+  border: 1px solid #cbd5e1 !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+:global(html.light) .btnSecondary:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #94a3b8 !important;
+}
+
+:global(html.light) .detailTitle,
+:global(html.light) .projectName {
+  color: #0f172a !important;
+}
+
+:global(html.light) .statLabel {
+  color: #475569 !important;
+  font-weight: 700 !important;
+}
+
+:global(html.light) .statValue {
+  color: #0f172a !important;
+}
+
+:global(html.light) .statValue.purple {
+  color: #6b21a8 !important;
+  text-shadow: none !important;
+}
+
+:global(html.light) .statValue.teal {
+  color: #0d9488 !important;
+  text-shadow: none !important;
+}
+
+:global(html.light) .logoText h1 {
+  background: linear-gradient(135deg, #0f172a 30%, #7e22ce 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+:global(html.light) .glassCard {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04) !important;
+}
+
+:global(html.light) .projectItem {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
+:global(html.light) .projectItem:hover {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+:global(html.light) .projectItem.active {
+  background: #f3e8ff !important;
+  border-color: #9333ea !important;
+}
+
+:global(html.light) .formInput {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+  color-scheme: light;
+}
+
+:global(html.light) select.formInput,
+:global(html.light) .formInput option,
+:global(html.light) .nanoSelect option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+:global(html.light) .optimizationToggles {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+:global(html.light) .switchLabel {
+  color: #1e293b !important;
+}
+
+:global(html.light) .statusTag.loading {
+  background: #f3e8ff !important;
+  color: #6b21a8 !important;
+  border-color: #d8b4fe !important;
+}
+
+:global(html.light) .toast {
+  background: #ffffff !important;
+  border-color: #7e22ce !important;
+  color: #0f172a !important;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1) !important;
+}
+
 /* Custom scrollbars inside this module */
 .projectList::-webkit-scrollbar,
 .paneContent::-webkit-scrollbar {
@@ -336,6 +501,20 @@
   width: 100%;
 }
 
+select.formInput {
+  background-color: #121521;
+  color: #ffffff;
+  color-scheme: dark;
+  cursor: pointer;
+}
+
+.formInput option,
+select.formInput option {
+  background-color: #121521 !important;
+  color: #ffffff !important;
+  padding: 8px 12px;
+}
+
 .formInput:focus {
   outline: none;
   border-color: var(--border-focus);
@@ -386,7 +565,7 @@
   font-size: 0.95rem;
   line-height: 1.6;
   white-space: pre-wrap;
-  color: #d1d5db;
+  color: var(--text-primary);
 }
 
 /* Editable Textarea nested inside pane content */
@@ -395,7 +574,7 @@
   height: 100%;
   background: transparent;
   border: none;
-  color: #f3f4f6;
+  color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 0.95rem;
   line-height: 1.6;
@@ -528,3 +707,429 @@
   gap: 1rem;
   margin-top: 1rem;
 }
+
+/* Upload Dropzone & Inputs */
+.uploadDropzone {
+  border: 2px dashed rgba(226, 176, 66, 0.35);
+  background: rgba(226, 176, 66, 0.03);
+  border-radius: var(--radius-sm);
+  padding: 1.25rem;
+  text-align: center;
+  cursor: pointer;
+  transition: var(--transition);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.uploadDropzone:hover {
+  border-color: #E2B042;
+  background: rgba(226, 176, 66, 0.08);
+  transform: translateY(-1px);
+}
+
+.creatorCard {
+  background: rgba(26, 29, 41, 0.6);
+  border: 1px solid rgba(226, 176, 66, 0.2);
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  margin-top: 0.75rem;
+}
+
+.dnaBadge {
+  display: inline-block;
+  font-size: 0.75rem;
+  background: rgba(157, 78, 221, 0.15);
+  color: #c8b6ff;
+  border: 1px solid rgba(157, 78, 221, 0.3);
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-right: 6px;
+  margin-bottom: 4px;
+}
+
+.thumbRefBox {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.thumbRefImg {
+  width: 120px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid rgba(226, 176, 66, 0.3);
+}
+
+/* Nano Banana Section (Estrutura do Print) */
+.nanoSection {
+  background: #0f121d !important;
+  border: 1px solid rgba(226, 176, 66, 0.4) !important;
+  border-radius: var(--radius-md);
+  padding: 1.75rem;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  margin-top: 1.5rem;
+  color: #ffffff !important;
+}
+
+.nanoHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.nanoTitle {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #ffffff !important;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nanoSub {
+  font-size: 0.875rem;
+  color: #cbd5e1 !important;
+  margin-top: 6px;
+  font-weight: 400;
+}
+
+.nanoFormField {
+  margin-bottom: 1.25rem;
+}
+
+.nanoLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #ffffff !important;
+  margin-bottom: 8px;
+}
+
+.nanoInfoIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid #cbd5e1 !important;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.12);
+  cursor: help;
+}
+
+.nanoFieldHelp {
+  color: #cbd5e1 !important;
+  font-size: 0.8rem;
+  font-weight: 500;
+  margin-left: auto;
+}
+
+/* Inputs, Textareas e Selects dedicados ao Nano Banana com alto contraste */
+.nanoInput,
+.nanoTextarea,
+.nanoSelect {
+  background: #090c16 !important;
+  color: #ffffff !important;
+  border: 1.5px solid rgba(226, 176, 66, 0.4) !important;
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  transition: var(--transition);
+  width: 100%;
+}
+
+.nanoInput:focus,
+.nanoTextarea:focus,
+.nanoSelect:focus {
+  outline: none;
+  border-color: #E2B042 !important;
+  box-shadow: 0 0 12px rgba(226, 176, 66, 0.35) !important;
+}
+
+.nanoSelect option {
+  background: #0f121d !important;
+  color: #ffffff !important;
+  padding: 8px;
+}
+
+.nanoRefsRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.nanoRefThumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1.5px solid #E2B042;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+.nanoBtnAttach {
+  height: 52px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(226, 176, 66, 0.5) !important;
+  background: #232840 !important;
+  color: #ffffff !important;
+  font-weight: 700;
+  font-size: 0.82rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.nanoBtnAttach:hover {
+  background: #2e3555 !important;
+  border-color: #E2B042 !important;
+  box-shadow: 0 0 14px rgba(226, 176, 66, 0.35);
+  transform: translateY(-1px);
+}
+
+.nanoBtnGenerate {
+  width: 100%;
+  padding: 14px;
+  background: linear-gradient(135deg, #2a2238 0%, #1e1b2e 100%);
+  border: 1.5px solid rgba(226, 176, 66, 0.5) !important;
+  color: #ffffff !important;
+  font-weight: 700;
+  font-size: 1rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: var(--transition);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.nanoBtnGenerate:hover:not(:disabled) {
+  background: linear-gradient(135deg, #E2B042 0%, #d49a24 100%);
+  color: #000000 !important;
+  box-shadow: 0 0 24px rgba(226, 176, 66, 0.5);
+  transform: translateY(-1px);
+}
+
+.nanoGalleryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+.nanoThumbCard {
+  background: rgba(15, 17, 26, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  transition: var(--transition);
+  display: flex;
+  flex-direction: column;
+}
+
+.nanoThumbCard:hover {
+  border-color: #E2B042;
+  box-shadow: 0 8px 24px rgba(226, 176, 66, 0.2);
+  transform: translateY(-2px);
+}
+
+.nanoThumbImg {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  display: block;
+}
+
+.nanoThumbCardBody {
+  padding: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(10, 11, 18, 0.8);
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.btnDownloadThumb {
+  background: #E2B042 !important;
+  color: #000000 !important;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: 4px;
+  border: none;
+  cursor: pointer;
+  transition: var(--transition);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btnDownloadThumb:hover {
+  background: #f3c256 !important;
+  box-shadow: 0 0 12px rgba(226, 176, 66, 0.6);
+}
+
+/* Co-Branding Controls */
+.brandingBox {
+  background: #141829 !important;
+  border: 1.5px solid rgba(226, 176, 66, 0.4) !important;
+  border-radius: var(--radius-sm);
+  padding: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.brandingHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.brandingTitle {
+  color: #E2B042 !important;
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.brandingSubtitle {
+  color: #cbd5e1 !important;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.brandingGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.brandingCard {
+  background: #1c2136 !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  border-radius: var(--radius-sm);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.brandingCardActive {
+  border-color: #E2B042 !important;
+  box-shadow: 0 0 16px rgba(226, 176, 66, 0.18) !important;
+}
+
+.brandingCheckboxLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ffffff !important;
+}
+
+.brandingFieldLabel {
+  color: #f1f5f9 !important;
+  font-weight: 600;
+  font-size: 0.75rem;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.brandingBadgeFixed {
+  color: #fde68a !important;
+  font-weight: 700;
+  font-size: 0.7rem;
+  background: rgba(226, 176, 66, 0.2) !important;
+  border: 1px solid rgba(226, 176, 66, 0.45) !important;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.brandingUploadBtn {
+  color: #38bdf8 !important;
+  font-weight: 700;
+  font-size: 0.75rem;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  transition: var(--transition);
+}
+
+.brandingUploadBtn:hover {
+  color: #7dd3fc !important;
+}
+
+.brandingPreviewRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.brandingLogoImg {
+  width: 75px;
+  height: 48px;
+  object-fit: contain;
+  background: #090c16;
+  border-radius: 6px;
+  border: 1px solid rgba(226, 176, 66, 0.3);
+  padding: 3px;
+}
+
+.brandingLogoPlaceholder {
+  width: 75px;
+  height: 48px;
+  border: 1.5px dashed #E2B042;
+  background: rgba(226, 176, 66, 0.08);
+  color: #fde68a !important;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 4px;
+  line-height: 1.2;
+  transition: var(--transition);
+}
+
+.brandingLogoPlaceholder:hover {
+  background: rgba(226, 176, 66, 0.18);
+  border-color: #fbbf24;
+}
+
+
+

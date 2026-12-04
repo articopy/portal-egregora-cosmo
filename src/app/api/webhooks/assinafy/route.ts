@@ -3,8 +3,12 @@ import { supabase } from "@/lib/supabase";
 import { createCustomer, createSubscription } from "@/lib/services/asaas";
 import { sendCreatorSignedNotification } from "@/lib/services/email";
 
+import { verifyWebhookSecret } from "@/lib/webhook-auth";
 
 export async function POST(request: Request) {
+  if (!verifyWebhookSecret(request)) {
+    return NextResponse.json({ detail: "Não autorizado." }, { status: 401 });
+  }
   try {
     const payload = await request.json();
     

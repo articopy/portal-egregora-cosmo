@@ -37,3 +37,20 @@ Este arquivo funciona como a base de conhecimento permanente (o "cérebro") do O
 * **Exemplo de Título:** "Física Quântica e Espiritualidade: O Segredo para Mudar Sua Realidade"
 * **Exemplo de Texto para Thumbnail (Sinergia):** "A FREQUÊNCIA OCULTA" ou "ISSO MUDA TUDO"
 * **Exemplo de Descrição Excelente:** "Descubra como a física quântica se conecta com a espiritualidade para criar sua realidade. Entenda a ciência por trás da atração mental e do autoconhecimento profundo."
+
+
+---
+
+## 5. ESTRATÉGIA EDITORIAL DE TAGS DO YOUTUBE SHOPPING (v1.1)
+* **Objetivo:** sugerir produtos de alta afinidade e orientar a marcação no YouTube Studio (timestamps e stickers), eliminando a indecisão no upload.
+* **Público:** 88,4% feminino; 45-54 anos (19,3%), 55-64 (28,8%), 65+ (52,0%). Interesses: Shopping Enthusiasts, Charitable Donors & Volunteers, Home & Garden, Pet Food & Supplies, Financial Planning. Busca acolhimento, afeto, espiritualidade sem dogmas, autoconhecimento, rituais diários, leitura reflexiva e bem-estar.
+* **Priorizar:** livros, itens de afeto/casa, cadernos terapêuticos. **Evitar:** gadgets técnicos, eletrônicos frios, quinquilharias sem conexão emocional, escassez agressiva.
+* **Regra dos 3 Níveis:**
+  * **Produto Herói** (citação verbal / base do tema): ex. livro analisado no Talismã/Empório Literário; oráculo ou livro de astrologia psicológica na Via Astral; *O Livro dos Espíritos* ou diário de prece no Pão da Vida. **Timestamp obrigatório**, ideal entre 01:30 e 03:00, com frase de CTA curta para o apresentador.
+  * **Produto de Atmosfera** (cenário/acolhimento): difusor, caneca artesanal, incensário, luminária. Fixado na gaveta lateral de produtos.
+  * **Produto de Expansão** (prática autoral): caderno de journaling, planner de autocuidado, ecobag oficial. Lista geral e carrossel de encerramento.
+* **Formatos:** vídeo longo 16:9 = 2 a 4 produtos, timestamp obrigatório do Herói. Shorts 9:16 = 1 produto (máx. 2) via Adesivo de Produto, longe do rodapé de inscrição/título e da lateral direita de likes.
+* **Governança financeira do condomínio** (indicar a origem de cada produto sugerido):
+  * Loja Oficial (cosmoalma.com.br / Merchant Center): lucro líquido na partilha padrão 70/30.
+  * Afiliados externos (Amazon / Livros): comissão líquida no caixa coletivo, rateio 70/30 via Tracking ID correspondente.
+  * Serviços / agendamentos de condôminos: taxa de vitrine (10% a 20%) retida para a partilha 70/30; honorário repassado ao criador atendente.

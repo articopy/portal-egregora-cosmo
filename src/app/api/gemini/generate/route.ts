@@ -69,20 +69,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Prompt é obrigatório.' }, { status: 400 });
     }
 
-    const validModels = [
-      'gemini-2.5-flash',
-      'gemini-2.5-pro',
-      'gemini-2.0-flash',
-      'gemini-2.0-flash-lite',
-      'gemini-1.5-flash',
-      'gemini-1.5-pro'
-    ];
+    // Mapeia nomes legados/fictícios para modelos reais da API Google Gemini e define cadeia de fallback anti-503
+    const normalizeModel = (m: string): string => {
+      if (!m || m === 'gemini-3.6-flash' || m === 'gemini-3.5-flash') return 'gemini-2.5-flash';
+      if (m === 'gemini-3.5-flash-lite') return 'gemini-2.5-flash-lite';
+      return m;
+    };
 
-    let targetModel = model || 'gemini-2.5-flash';
-    if (!validModels.includes(targetModel)) {
-      if (targetModel.includes('pro')) targetModel = 'gemini-2.5-pro';
-      else targetModel = 'gemini-2.5-flash';
-    }
+    const primaryModel = normalizeModel(model);
+
+    // Cadeia de fallback ordenada: se o modelo principal estiver com alta demanda (503/429) ou indisponível (404),
+    // tenta automaticamente os modelos seguintes sem interromper o trabalho do usuário.
+    const fallbackChain = Array.from(
+      new Set(
+        primaryModel.includes('pro')
+          ? [primaryModel, 'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
+          : [primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest']
+      )
+    );
 
     // Buscar e extrair texto das URLs de referência em paralelo
     let referenceTexts = '';
@@ -98,8 +102,6 @@ export async function POST(request: Request) {
       finalPrompt = `[FONTES DE REFERÊNCIA E REGRAS DE SEO EXTRAS]\n${referenceTexts}\n\n[INSTRUÇÃO DE CRIAÇÃO]\n${prompt}`;
     }
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${geminiKey}`;
-
     // Tentar carregar o "Cérebro SEO/GEO" (conhecimento permanente local)
     let brainText = '';
     try {
@@ -111,24 +113,22 @@ export async function POST(request: Request) {
       console.warn('[Gemini API] Cérebro SEO/GEO não pôde ser carregado:', err);
     }
 
-    // Construir instrução de sistema focada em SEO & GEO de 2026
+    // Construir instrução de sistema focada em SEO & GEO de 2026 e parâmetros completos de vídeo
     const baseSystemInstruction = 
-      "Você é o copiloto de criação e especialista sênior em SEO (Search Engine Optimization) e GEO (Generative Engine Optimization) de YouTube do canal Cosmo Alma TV (2026).\n" +
-      "Seu objetivo é gerar títulos magnéticos, descrições perfeitas estruturadas por capítulos, tags estratégicas e sugestões precisas de Texto para Thumbnail (Capas de Alto Impacto).\n\n" +
-      (brainText ? `[CÉREBRO DE CONHECIMENTO DE REFERÊNCIA PERMANENTE]\n${brainText}\n\n` : "") +
-      "DIRETRIZES DE SEO, GEO & EMBALAGEM 2026:\n" +
-      "1. Títulos Magnéticos: Devem misturar curiosidade espiritual/cósmica com termos de alto volume de buscas. Palavras-chave essenciais nos primeiros 50 caracteres. Máximo 70 caracteres.\n" +
-      "2. Texto para Thumbnail: O texto da capa NUNCA deve repetir o título. Ele deve COMPLEMENTAR a promessa do título com 2 a 4 palavras de alto impacto e provocação.\n" +
-      "3. Ancoragem de Descrição (GEO): Os primeiros 150 caracteres da descrição devem ser um resumo extremamente magnético do assunto, respondendo de forma direta a buscas de usuários para serem exibidos em buscas de IA (GEO).\n" +
-      "4. Tags: Divididas em 5 keywords principais de cauda curta + 5 a 8 de cauda longa (perguntas reais de busca).\n\n" +
-      "REGRA DE FORMATO CRÍTICA:\n" +
-      "Gere APENAS o conteúdo que foi especificamente solicitado no prompt do usuário (em '[INSTRUÇÃO DE CRIAÇÃO]').\n" +
-      "- Se o usuário pediu TÍTULOS, responda APENAS com os títulos.\n" +
-      "- Se o usuário pediu DESCRIÇÃO, responda APENAS com a descrição.\n" +
-      "- Se o usuário pediu TAGS, responda APENAS com a estrutura solicitada de tags (5 keywords + 5-8 cauda longa + lista separada por vírgulas).\n" +
-      "- Se o usuário pediu THUMBNAIL (ou TEXTO PARA THUMBNAIL), responda APENAS com as opções de texto de capa complementares ao título.\n" +
-      "Nunca misture as seções ou gere todas de uma vez, a menos que o prompt peça explicitamente por tudo.\n\n" +
-      (systemInstruction ? `Instruções adicionais específicas:\n${systemInstruction}` : "");
+      "Você é o Diretor Estratégico de Conteúdo, especialista sênior em SEO (Search Engine Optimization) e GEO (Generative Engine Optimization) de YouTube do canal Cosmo Alma TV (2026).\n" +
+      "Seu objetivo é gerar a embalagem completa e magnética de vídeos para o canal Cosmo Alma TV, respeitando rigorosamente o DNA do criador/programa, as diretrizes de SEO/GEO e as instruções promocionais.\n\n" +
+      (brainText ? `[CÉREBRO DE CONHECIMENTO DE REFERÊNCIA PERMANENTE - NOTEBOOKLM / SEO 2026]\n${brainText}\n\n` : "") +
+      "DIRETRIZES DE EMBALAGEM E PARÂMETROS 2026:\n" +
+      "1. Títulos Magnéticos: Devem misturar curiosidade cósmica/espiritual com clareza e termos de alto volume. Palavras-chave essenciais sempre nos primeiros 50 caracteres. Máximo 70 caracteres.\n" +
+      "2. Texto para Thumbnail: O texto da capa NUNCA deve repetir o título. Deve COMPLEMENTAR a promessa do título com 2 a 4 palavras provocativas de alto contraste para mobile.\n" +
+      "3. Prompt para Nano Banana (Criação de Thumbnail): Quando solicitado conceito de thumbnail, forneça também um prompt hiperdetalhado em inglês/português contendo sujeito, expressão, iluminação contrastante, cores e elementos místicos/quânticos de fundo.\n" +
+      "4. Ancoragem de Descrição (GEO): Os primeiros 150 caracteres da descrição devem ser um resumo extremamente magnético do tema, respondendo de forma direta a buscas de usuários para indexação em IAs (GEO). Se houver links e textos promocionais fornecidos pelo usuário, integre-os em uma seção elegante de 'LINKS E RECURSOS MENCIONADOS' ou 'OFERTAS ESPECIAIS'.\n" +
+      "5. Tags: Divididas em 5 keywords principais de cauda curta + 5 a 8 de cauda longa + uma lista consolidada separada estritamente por vírgulas pronta para colar no YouTube Studio.\n" +
+      "6. YouTube Shopping: Sugira 3 a 4 produtos de alta afinidade e atração (livros, cursos, baralhos, cristais, mentorias) condizentes com o tema do vídeo.\n" +
+      "7. Primeiro Comentário (Fixado): Crie um comentário instigante com uma pergunta de conexão emocional + chamada para ação suave direcionando para os links promocionais.\n\n" +
+      "REGRA DE FORMATO:\n" +
+      "Gere de forma primorosa o conteúdo específico solicitado no prompt do usuário (em '[INSTRUÇÃO DE CRIAÇÃO]').\n\n" +
+      (systemInstruction ? `Instruções adicionais específicas e DNA do Criador:\n${systemInstruction}` : "");
 
     const requestPayload: any = {
       contents: [{
@@ -139,51 +139,91 @@ export async function POST(request: Request) {
       }
     };
 
-    let response: any;
-    let data: any;
-    const maxRetries = 3;
-    let delayMs = 1500;
+    let response: any = null;
+    let data: any = null;
+    let modelUsed = primaryModel;
 
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        response = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(requestPayload)
-        });
+    for (let mIdx = 0; mIdx < fallbackChain.length; mIdx++) {
+      const candidateModel = fallbackChain[mIdx];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${candidateModel}:generateContent?key=${geminiKey}`;
+      const maxAttemptsForModel = mIdx === 0 ? 2 : 1;
+      let delayMs = 1200;
+      let succeeded = false;
 
-        data = await response.json();
+      for (let attempt = 1; attempt <= maxAttemptsForModel; attempt++) {
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(requestPayload)
+          });
 
-        if (response.ok) {
-          break;
+          data = await response.json();
+
+          if (response.ok) {
+            modelUsed = candidateModel;
+            succeeded = true;
+            break;
+          }
+
+          const status = response.status;
+          const errMsg = (data?.error?.message || '').toLowerCase();
+          const isTransientOrModelError =
+            status === 503 ||
+            status === 429 ||
+            status === 404 ||
+            status === 500 ||
+            errMsg.includes('high demand') ||
+            errMsg.includes('overloaded') ||
+            errMsg.includes('not found') ||
+            errMsg.includes('quota');
+
+          if (isTransientOrModelError) {
+            if (attempt < maxAttemptsForModel && (status === 503 || status === 429)) {
+              console.warn(`[Gemini API] Modelo ${candidateModel} ocupado (status ${status}, tentativa ${attempt}). Aguardando ${delayMs}ms...`);
+              await new Promise(resolve => setTimeout(resolve, delayMs));
+              delayMs *= 2;
+              continue;
+            }
+            console.warn(`[Gemini API] Modelo ${candidateModel} indisponível (status ${status}: ${data?.error?.message}). Alternando para próximo modelo de fallback...`);
+            break;
+          } else {
+            // Erro de autenticação/chave inválida (400/403) não deve ciclar todos os modelos
+            break;
+          }
+        } catch (err: any) {
+          console.warn(`[Gemini API] Erro de rede no modelo ${candidateModel} (tentativa ${attempt}): ${err.message}`);
+          if (attempt < maxAttemptsForModel) {
+            await new Promise(resolve => setTimeout(resolve, delayMs));
+            delayMs *= 2;
+          }
         }
+      }
 
-        // Se for um erro 503 (Servidor indisponível / Alta demanda) ou 429 (Limite temporário), tenta novamente
-        if ((response.status === 503 || response.status === 429) && attempt < maxRetries) {
-          console.warn(`[Gemini API] Tentativa ${attempt} falhou com status ${response.status}. Retentando em ${delayMs}ms...`);
-          await new Promise(resolve => setTimeout(resolve, delayMs));
-          delayMs *= 2; // Backoff exponencial
-        } else {
-          break;
-        }
-      } catch (err: any) {
-        if (attempt === maxRetries) {
-          throw err;
-        }
-        console.warn(`[Gemini API] Tentativa ${attempt} falhou com erro de rede: ${err.message}. Retentando em ${delayMs}ms...`);
-        await new Promise(resolve => setTimeout(resolve, delayMs));
-        delayMs *= 2;
+      if (succeeded) {
+        break;
+      }
+
+      // Se for erro de chave de API inválida, interrompe o fallback imediatamente
+      const errStatus = response?.status;
+      const rawErrMsg = (data?.error?.message || '').toLowerCase();
+      if ((errStatus === 400 || errStatus === 403) && (rawErrMsg.includes('api key') || rawErrMsg.includes('key not valid'))) {
+        break;
       }
     }
 
-    if (!response.ok) {
-      console.error('[Gemini API] Erro retornado pela API do Gemini:', JSON.stringify(data, null, 2));
+    if (!response || !response.ok) {
+      console.error('[Gemini API] Erro retornado pela API do Gemini após cadeia de fallback:', JSON.stringify(data, null, 2));
+      const rawErrorMessage = data?.error?.message || 'Erro ao gerar conteúdo no Gemini no servidor externo.';
+      const friendlyError = rawErrorMessage.toLowerCase().includes('high demand')
+        ? 'Os servidores do Google Gemini estão com pico de demanda neste instante. Tente novamente em alguns segundos ou selecione o modelo Gemini 2.5 Flash-Lite.'
+        : rawErrorMessage;
       return NextResponse.json({
-        error: 'Erro ao gerar conteúdo no Gemini no servidor externo.',
+        error: friendlyError,
         details: data
-      }, { status: response.status });
+      }, { status: response?.status || 503 });
     }
 
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -195,7 +235,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       text,
-      usageMetadata
+      usageMetadata,
+      modelUsed
     });
   } catch (error: any) {
     return NextResponse.json({

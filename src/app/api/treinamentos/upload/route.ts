@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 
+import { requireAdmin } from '@/lib/auth';
+
 export async function POST(req: NextRequest) {
+  const { error: authError } = await requireAdmin(req);
+  if (authError) return authError;
   try {
     const formData = await req.formData();
     const file = formData.get('file') as File | null;

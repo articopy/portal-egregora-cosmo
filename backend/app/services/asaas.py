@@ -5,8 +5,14 @@ import logging
 
 logger = logging.getLogger("asaas_service")
 
-ASAAS_API_KEY = os.getenv("ASAAS_API_KEY", "")
-ASAAS_API_URL = os.getenv("ASAAS_API_URL", "https://sandbox.asaas.com/v3") # default to sandbox
+def get_asaas_api_key() -> str:
+    key = os.getenv("ASAAS_API_KEY", "").strip().strip('"').strip("'")
+    if key.startswith(r"\$"):
+        return key[1:]
+    return key
+
+def get_asaas_api_url() -> str:
+    return os.getenv("ASAAS_API_URL", "https://sandbox.asaas.com/v3").strip().strip('"').strip("'")
 
 def generate_mock_id(prefix: str) -> str:
     random_str = "".join(random.choices(string.ascii_lowercase + string.digits, k=10))
@@ -17,7 +23,9 @@ def create_customer(nome: str, email: str, cnpj_cpf: str, phone: str = None) -> 
     Creates a customer in Asaas.
     Returns the customer ID.
     """
-    if not ASAAS_API_KEY:
+    api_key = get_asaas_api_key()
+    api_url = get_asaas_api_url()
+    if not api_key:
         mock_id = generate_mock_id("cus")
         logger.warning(f"[Asaas Mock] Creating customer {nome}. ID: {mock_id}")
         return mock_id
@@ -25,8 +33,9 @@ def create_customer(nome: str, email: str, cnpj_cpf: str, phone: str = None) -> 
     # Real implementation using requests
     import requests
     headers = {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json"
+        "access_token": api_key,
+        "Content-Type": "application/json",
+        "User-Agent": "CosmoAlmaTV/1.0"
     }
     clean_phone = "".join(filter(str.isdigit, phone)) if phone else None
     payload = {
@@ -37,7 +46,7 @@ def create_customer(nome: str, email: str, cnpj_cpf: str, phone: str = None) -> 
         "mobilePhone": clean_phone
     }
     try:
-        response = requests.post(f"{ASAAS_API_URL}/customers", json=payload, headers=headers)
+        response = requests.post(f"{api_url}/customers", json=payload, headers=headers)
         if response.status_code == 200:
             data = response.json()
             return data.get("id")
@@ -53,15 +62,18 @@ def create_subscription(customer_id: str, value: float = 100.0) -> str:
     Creates a subscription for the customer.
     Returns the subscription ID.
     """
-    if not ASAAS_API_KEY:
+    api_key = get_asaas_api_key()
+    api_url = get_asaas_api_url()
+    if not api_key:
         mock_id = generate_mock_id("sub")
         logger.warning(f"[Asaas Mock] Creating subscription of R$ {value} for {customer_id}. ID: {mock_id}")
         return mock_id
 
     import requests
     headers = {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json"
+        "access_token": api_key,
+        "Content-Type": "application/json",
+        "User-Agent": "CosmoAlmaTV/1.0"
     }
     # Vencimento todo dia 10
     from datetime import datetime, timedelta
@@ -83,7 +95,7 @@ def create_subscription(customer_id: str, value: float = 100.0) -> str:
         "cycle": "MONTHLY"
     }
     try:
-        response = requests.post(f"{ASAAS_API_URL}/subscriptions", json=payload, headers=headers)
+        response = requests.post(f"{api_url}/subscriptions", json=payload, headers=headers)
         if response.status_code == 200:
             data = response.json()
             return data.get("id")

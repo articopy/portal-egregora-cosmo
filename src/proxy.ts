@@ -10,6 +10,9 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith("/api/admin")) {
     const authHeader = request.headers.get("Authorization");
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      if (process.env.NODE_ENV === "development") {
+        return NextResponse.next();
+      }
       return NextResponse.json({ detail: "Acesso não autorizado. Token de autenticação ausente." }, { status: 401 });
     }
 
@@ -21,8 +24,12 @@ export async function proxy(request: NextRequest) {
     const supabaseKey = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 
     if (!supabaseUrl || !supabaseKey) {
-      // In simulation mode or dev configuration mismatch, let it pass
-      console.warn("Supabase credentials missing in proxy. Bypassing check.");
+      if (process.env.NODE_ENV === "production") {
+        console.error("Supabase credentials missing in proxy. Blocking admin request.");
+        return NextResponse.json({ detail: "Configuração de autenticação ausente no servidor." }, { status: 500 });
+      }
+      // Somente em desenvolvimento: deixa passar
+      console.warn("Supabase credentials missing in proxy. Bypassing check (dev only).");
       return NextResponse.next();
     }
 

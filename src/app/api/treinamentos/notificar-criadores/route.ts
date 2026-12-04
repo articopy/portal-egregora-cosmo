@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { sendNewTrainingNotification, sendIndividualTrainingReminderNotification } from '@/lib/services/email';
 
+import { requireAdmin } from '@/lib/auth';
+
 export async function POST(req: NextRequest) {
+  const { error: authError } = await requireAdmin(req);
+  if (authError) return authError;
   try {
     const body = await req.json();
     const { condominoId, moduloId, moduloData, aulasData, adminName } = body;

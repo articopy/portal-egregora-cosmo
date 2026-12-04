@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { User } from "@supabase/supabase-js";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { LaboratorioRoteiros } from "@/components/LaboratorioRoteiros";
 
 // Types
 interface Condomino {
@@ -78,7 +80,36 @@ const DEFAULT_CONDOMINOS: Condomino[] = [
 
 export default function EgrégoraCMS() {
   const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
-  const [activeTab, setActiveTab] = useState<"onboarding" | "admin" | "creator" | "financeiro">("onboarding");
+  const [activeTab, setActiveTabState] = useState<"onboarding" | "admin" | "creator" | "financeiro">("onboarding");
+  const pathname = usePathname();
+  const routerNav = useRouter();
+  // Cada aba possui sua própria URL (/onboarding, /admin, /financeiro, /creator).
+  // A página é um catch-all, então trocar de aba não remonta o componente.
+  const setActiveTab = (tab: "onboarding" | "admin" | "creator" | "financeiro") => {
+    setActiveTabState(tab);
+    if (typeof window !== "undefined") {
+      const cur = window.location.pathname.split("/").filter(Boolean)[0];
+      if (cur !== tab) {
+        routerNav.push(`/${tab}`);
+      }
+    }
+  };
+  // Sub-aplicações da Área do Criador: /creator/gerais, /creator/cosmica, /creator/roteiros
+  const [creatorSubTab, setCreatorSubTabState] = useState<"gerais" | "cosmica" | "roteiros" | "onboarding">("gerais");
+  const setCreatorSubTab = (sub: "gerais" | "cosmica" | "roteiros" | "onboarding") => {
+    setCreatorSubTabState(sub);
+    routerNav.push(`/creator/${sub}`);
+  };
+  // Botão voltar/avançar do navegador: URL -> aba
+  useEffect(() => {
+    const [seg, sub] = (pathname || "").split("/").filter(Boolean);
+    if (seg === "onboarding" || seg === "admin" || seg === "creator" || seg === "financeiro") {
+      setActiveTabState(seg);
+    }
+    if (seg === "creator" && (sub === "gerais" || sub === "cosmica" || sub === "roteiros" || sub === "onboarding")) {
+      setCreatorSubTabState(sub);
+    }
+  }, [pathname]);
   const [mounted, setMounted] = useState(false);
 
   // Financeiro module states
@@ -123,6 +154,13 @@ export default function EgrégoraCMS() {
   const [novaCategoriaTipo, setNovaCategoriaTipo] = useState<"ENTRADA" | "SAIDA">("SAIDA");
   const [categoriasLoading, setCategoriasLoading] = useState(false);
 
+  // Histórico de Tráfego Pago (Últimos 6 meses)
+  const [historicoTrafego, setHistoricoTrafego] = useState<Array<{
+    mesKey: string;
+    label: string;
+    total: number;
+  }>>([]);
+
 
   const [condominos, setCondominos] = useState<Condomino[]>([]);
   const [selectedCreatorId, setSelectedCreatorId] = useState<string>("");
@@ -132,6 +170,13 @@ export default function EgrégoraCMS() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<"admin" | "creator" | null>(null);
+  useEffect(() => {
+    if (activeTab === "financeiro" && userRole === "admin") {
+      fetchTransacoes();
+      fetchAsaasBalance();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, userRole]);
   const [associatedCreator, setAssociatedCreator] = useState<Condomino | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -154,7 +199,6 @@ export default function EgrégoraCMS() {
   // Creator Performance Data State
   const [performanceData, setPerformanceData] = useState<any>(null);
   const [loadingPerformance, setLoadingPerformance] = useState<boolean>(false);
-  const [creatorSubTab, setCreatorSubTab] = useState<"gerais" | "cosmica" | "onboarding">("gerais");
 
   const [pixQrCode, setPixQrCode] = useState<any>(null);
   const [loadingPixQr, setLoadingPixQr] = useState<boolean>(false);
@@ -247,9 +291,9 @@ export default function EgrégoraCMS() {
         } catch (_) {}
         
         setYoutubeStats({
-          subscriberCount: 850,
-          viewCount: 45000,
-          videoCount: 45,
+          subscriberCount: 1820,
+          viewCount: 51364,
+          videoCount: 60,
           title: "Cosmo Alma TV (Erro Fallback)",
           thumbnail: "",
           isMock: true,
@@ -259,9 +303,9 @@ export default function EgrégoraCMS() {
     } catch (err: any) {
       console.error("Erro ao carregar estatísticas do YouTube, usando fallback:", err);
       setYoutubeStats({
-        subscriberCount: 850,
-        viewCount: 45000,
-        videoCount: 45,
+        subscriberCount: 1820,
+        viewCount: 51364,
+        videoCount: 60,
         title: "Cosmo Alma TV (Erro Fallback)",
         thumbnail: "",
         isMock: true,
@@ -421,6 +465,124 @@ export default function EgrégoraCMS() {
     } finally {
       setIsSavingConfigs(false);
     }
+  };
+
+  // Convites Onboarding State (Acesso Seguro)
+  const [convitesList, setConvitesList] = useState<any[]>([]);
+  const [loadingConvites, setLoadingConvites] = useState(false);
+  const [novoConviteNome, setNovoConviteNome] = useState("");
+  const [novoConviteEmail, setNovoConviteEmail] = useState("");
+  const [novoConviteDias, setNovoConviteDias] = useState(7);
+  const [gerandoConvite, setGerandoConvite] = useState(false);
+  const [ultimoLinkGerado, setUltimoLinkGerado] = useState<string | null>(null);
+  const [copiadoId, setCopiadoId] = useState<string | null>(null);
+
+  // Invite Validation for Public Visitors
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteValidation, setInviteValidation] = useState<{
+    status: "idle" | "validating" | "valid" | "invalid" | "none";
+    reason?: string;
+    email?: string;
+    nome_destinatario?: string;
+    expira_em?: string;
+  }>({ status: "idle" });
+
+  const fetchConvites = async () => {
+    try {
+      setLoadingConvites(true);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) return;
+
+      const res = await fetch(`${API_BASE_URL}/api/admin/convites`, {
+        headers: {
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setConvitesList(data);
+      }
+    } catch (err) {
+      console.error("Erro ao carregar convites:", err);
+    } finally {
+      setLoadingConvites(false);
+    }
+  };
+
+  const handleCriarConvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setGerandoConvite(true);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        alert("Sessão expirada. Faça login novamente.");
+        return;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/api/admin/convites`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          nome_destinatario: novoConviteNome,
+          email: novoConviteEmail,
+          dias_validade: novoConviteDias
+        })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json();
+        alert(`Erro ao gerar convite: ${errData.detail || "Erro desconhecido"}`);
+        return;
+      }
+
+      const novo = await res.json();
+      const fullUrl = `${window.location.origin}/?convite=${novo.token}`;
+      setUltimoLinkGerado(fullUrl);
+      setNovoConviteNome("");
+      setNovoConviteEmail("");
+      await fetchConvites();
+    } catch (err: any) {
+      console.error("Erro ao criar convite:", err);
+      alert(`Falha ao gerar convite: ${err.message}`);
+    } finally {
+      setGerandoConvite(false);
+    }
+  };
+
+  const handleDeletarConvite = async (id: string) => {
+    if (!confirm("Deseja realmente revogar este convite de onboarding?")) return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) return;
+
+      const res = await fetch(`${API_BASE_URL}/api/admin/convites?id=${id}`, {
+        method: "DELETE",
+        headers: {
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      if (res.ok) {
+        await fetchConvites();
+      } else {
+        const errData = await res.json();
+        alert(`Erro ao remover convite: ${errData.detail || "Erro"}`);
+      }
+    } catch (err) {
+      console.error("Erro ao revogar convite:", err);
+    }
+  };
+
+  const copiarLinkConvite = (token: string, id: string) => {
+    const fullUrl = `${window.location.origin}/?convite=${token}`;
+    navigator.clipboard.writeText(fullUrl);
+    setCopiadoId(id);
+    setTimeout(() => setCopiadoId(null), 2500);
   };
 
   // API Test States
@@ -610,6 +772,51 @@ export default function EgrégoraCMS() {
     }
   };
 
+  const fetchHistoricoTrafego = async () => {
+    try {
+      const now = new Date();
+      const last6: Array<{ mesKey: string; label: string; total: number }> = [];
+      const monthNames = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+      
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const mesKey = `${y}-${m}`;
+        const label = monthNames[d.getMonth()];
+        last6.push({ mesKey, label, total: 0 });
+      }
+
+      const { data, error } = await supabase
+        .from("transacoes_financeiras")
+        .select("valor, categoria, mes_referencia, status, tipo")
+        .eq("tipo", "SAIDA")
+        .eq("status", "PAGO");
+
+      if (!error && data) {
+        const trafficTx = data.filter(t => 
+          t.categoria && (
+            t.categoria.toLowerCase().includes("tráfego") ||
+            t.categoria.toLowerCase().includes("trafego") ||
+            t.categoria.toLowerCase().includes("ads")
+          )
+        );
+
+        const mapped = last6.map(m => {
+          const sum = trafficTx
+            .filter(t => t.mes_referencia === m.mesKey)
+            .reduce((acc, curr) => acc + (Number(curr.valor) || 0), 0);
+          return { ...m, total: sum };
+        });
+        setHistoricoTrafego(mapped);
+      } else {
+        setHistoricoTrafego(last6);
+      }
+    } catch (err) {
+      console.error("Erro ao carregar histórico de tráfego pago:", err);
+    }
+  };
+
   const handleLaunchTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!novaTransacaoDescricao.trim() || !novaTransacaoValor) {
@@ -643,6 +850,7 @@ export default function EgrégoraCMS() {
         setNovaTransacaoValor("");
         alert("Transação lançada com sucesso!");
         await fetchTransacoes();
+        await fetchHistoricoTrafego();
       } else {
         const errData = await res.json();
         alert(`Erro ao lançar transação: ${errData.detail || "Erro desconhecido"}`);
@@ -672,6 +880,7 @@ export default function EgrégoraCMS() {
       if (res.ok) {
         alert("Transação excluída com sucesso!");
         await fetchTransacoes();
+        await fetchHistoricoTrafego();
       } else {
         alert("Erro ao excluir transação.");
       }
@@ -698,6 +907,7 @@ export default function EgrégoraCMS() {
 
       if (res.ok) {
         await fetchTransacoes(filtroMes);
+        await fetchHistoricoTrafego();
       } else {
         alert("Erro ao alterar status da transação.");
       }
@@ -726,6 +936,7 @@ export default function EgrégoraCMS() {
 
       if (res.ok) {
         await fetchTransacoes(filtroMes);
+        await fetchHistoricoTrafego();
       } else {
         alert("Erro ao aprovar transação.");
       }
@@ -752,6 +963,7 @@ export default function EgrégoraCMS() {
 
       if (res.ok) {
         await fetchTransacoes(filtroMes);
+        await fetchHistoricoTrafego();
       } else {
         alert("Erro ao rejeitar transação.");
       }
@@ -777,6 +989,7 @@ export default function EgrégoraCMS() {
 
       if (res.ok) {
         await fetchTransacoes(filtroMes);
+        await fetchHistoricoTrafego();
       } else {
         alert("Erro ao alterar categoria da transação.");
       }
@@ -786,6 +999,7 @@ export default function EgrégoraCMS() {
   };
 
   const [syncingAsaas, setSyncingAsaas] = useState(false);
+  const [migratingAsaas, setMigratingAsaas] = useState(false);
 
   const fetchAsaasBalance = async () => {
     try {
@@ -868,6 +1082,43 @@ export default function EgrégoraCMS() {
       alert("Erro de conexão com o servidor.");
     } finally {
       setDeduplicandoLoading(false);
+    }
+  };
+
+  const handleMigrarAsaasPJ = async () => {
+    if (!confirm("Deseja migrar os condôminos ativos para a nova conta PJ do Asaas (Cosmo Alma TV LTDA)?\n\nIsso criará os clientes e as assinaturas de R$ 100/mês na nova conta PJ e atualizará o portal com os novos IDs.")) return;
+    try {
+      setMigratingAsaas(true);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) {
+        alert("Sessão expirada. Faça login novamente.");
+        return;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/migrar-asaas-pj`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ dryRun: false })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        alert(`✅ Migração concluída com sucesso!\n\nTotal processados: ${data.total}\nSucessos: ${data.sucessos}\nErros: ${data.erros}`);
+        await fetchCondominos();
+        await fetchAsaasBalance();
+      } else {
+        alert(data.message || data.detail || `Aviso na migração: ${data.sucessos} sucesso(s) e ${data.erros} erro(s).`);
+        await fetchCondominos();
+      }
+    } catch (err) {
+      console.error("Erro na migração PJ:", err);
+      alert("Erro ao conectar com a API de migração Asaas PJ.");
+    } finally {
+      setMigratingAsaas(false);
     }
   };
 
@@ -1002,12 +1253,16 @@ export default function EgrégoraCMS() {
 
     if (isAdmin) {
       setUserRole("admin");
+      fetchConvites();
       
-      let initialTab: "onboarding" | "admin" | "creator" = "admin";
+      let initialTab: "onboarding" | "admin" | "creator" | "financeiro" = "admin";
       if (typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
         const tab = params.get("tab");
-        if (tab === "admin" || tab === "creator" || tab === "onboarding") {
+        const seg = window.location.pathname.split("/").filter(Boolean)[0];
+        if (seg === "admin" || seg === "creator" || seg === "onboarding" || seg === "financeiro") {
+          initialTab = seg;
+        } else if (tab === "admin" || tab === "creator" || tab === "onboarding") {
           initialTab = tab as any;
         }
       }
@@ -1092,6 +1347,52 @@ export default function EgrégoraCMS() {
 
   useEffect(() => {
     setMounted(true);
+
+    // Validação de token de convite na URL (?convite=... ou ?token=...)
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const urlToken = params.get("convite") || params.get("token");
+      if (urlToken) {
+        setInviteToken(urlToken);
+        setInviteValidation({ status: "validating" });
+        fetch(`/api/convites/validar?token=${encodeURIComponent(urlToken)}`)
+          .then(async (res) => {
+            const data = await res.json();
+            if (res.ok && data.valid) {
+              setInviteValidation({
+                status: "valid",
+                email: data.email,
+                nome_destinatario: data.nome_destinatario,
+                expira_em: data.expira_em
+              });
+              if (data.email) {
+                setFormData(prev => ({ ...prev, email: data.email }));
+              }
+              if (data.nome_destinatario) {
+                setFormData(prev => ({
+                  ...prev,
+                  nome_comercial: data.nome_destinatario,
+                  nome_completo: data.nome_destinatario
+                }));
+              }
+            } else {
+              setInviteValidation({
+                status: "invalid",
+                reason: data.reason || "Convite inválido ou expirado."
+              });
+            }
+          })
+          .catch(() => {
+            setInviteValidation({
+              status: "invalid",
+              reason: "Falha na conexão ao validar o convite."
+            });
+          });
+      } else {
+        setInviteValidation({ status: "none" });
+      }
+    }
+
     const checkSession = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
@@ -1126,6 +1427,7 @@ export default function EgrégoraCMS() {
     fetchCondominos();
     fetchFechamentos();
     fetchTransacoes();
+    fetchHistoricoTrafego();
     fetchAsaasBalance();
     fetchCategorias();
     fetchConfigs();
@@ -1437,13 +1739,24 @@ export default function EgrégoraCMS() {
       return;
     }
 
+    if (!inviteToken && userRole !== "admin") {
+      alert("Acesso restrito. O onboarding exige um link de convite válido emitido pela administração da Cosmo Alma TV.");
+      return;
+    }
+
     setFormErrors({});
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
       const res = await fetch(`${API_BASE_URL}/api/condominos`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
+          convite_token: inviteToken,
           nome_completo: formData.nome_completo || formData.nome_comercial,
           nome_comercial: formData.nome_comercial,
           razao_social: formData.razao_social || null,
@@ -1526,8 +1839,14 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
     if (!createdId) return;
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || "";
+
       const res = await fetch(`${API_BASE_URL}/api/condominos/${createdId}/assinar`, {
-        method: "POST"
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`
+        }
       });
 
       if (!res.ok) {
@@ -1689,7 +2008,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               className="h-10 w-10 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622] mystic-glow"
             />
             <div>
-              <h1 className="text-xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
+              <h1 className="text-xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-slate-900 dark:from-white via-[#B28212] dark:via-[#E2B042] to-purple-800 dark:to-purple-400 font-[family-name:var(--font-josefin-sans)]">
                 COSMO ALMA TV
               </h1>
               <p className="text-[10px] uppercase tracking-[0.25em] text-[#E2B042]">Portal Egrégora CMS</p>
@@ -1698,21 +2017,17 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
           <nav className="flex gap-2 items-center">
             {mounted && (
               <>
-                <button
-                  onClick={() => { setActiveTab("onboarding"); setIsOnboardingCompleted(false); }}
-                  className={`px-4 py-2 rounded-full text-xs font-semibold tracking-wider transition-all duration-300 cursor-pointer ${
-                    activeTab === "onboarding"
-                      ? "bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.4)]"
-                      : "bg-[#1A1D29] text-gray-300 hover:text-white border border-[#E2B042]/20"
-                  }`}
-                >
-                  🌌 ONBOARDING PÚBLICO
-                </button>
+                <ThemeToggle variant="header" />
+                {inviteValidation.status === "valid" && (
+                  <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#E2B042]/15 text-[#E2B042] border border-[#E2B042]/30">
+                    🎟️ Convite de Onboarding
+                  </span>
+                )}
                 <button
                   onClick={() => router.push("/login")}
-                  className="px-4 py-2 rounded-full text-xs font-semibold tracking-wider bg-[#1A1D29] text-[#E2B042] hover:text-white border border-[#E2B042]/40 hover:bg-[#E2B042]/10 transition-all cursor-pointer font-bold"
+                  className="px-4 py-2 rounded-full text-xs font-semibold tracking-wider bg-[#1A1D29] text-[#E2B042] hover:text-white border border-[#E2B042]/40 hover:bg-[#E2B042]/10 transition-all cursor-pointer font-bold flex items-center gap-1.5"
                 >
-                  🔑 ENTRAR
+                  🔑 ENTRAR / LOGIN
                 </button>
               </>
             )}
@@ -1725,25 +2040,28 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
             <div className="flex items-center gap-2">
               <img src="/logo.png" alt="Logo" className="h-8 w-8 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622]" />
               <div>
-                <h1 className="text-sm font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
+                <h1 className="text-sm font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-slate-900 dark:from-white via-[#B28212] dark:via-[#E2B042] to-purple-800 dark:to-purple-400 font-[family-name:var(--font-josefin-sans)]">
                   COSMO ALMA TV
                 </h1>
               </div>
             </div>
-            <button
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="text-gray-300 hover:text-white p-1 focus:outline-none"
-            >
-              {isMobileMenuOpen ? (
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              ) : (
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-              )}
-            </button>
+            <div className="flex items-center gap-2">
+              <ThemeToggle variant="icon" />
+              <button
+                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+                className="text-gray-300 hover:text-white p-1 focus:outline-none"
+              >
+                {isMobileMenuOpen ? (
+                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                ) : (
+                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                  </svg>
+                )}
+              </button>
+            </div>
           </header>
 
           {/* Sidebar Nav - Desktop (Persistent) & Mobile (Drawer) */}
@@ -1757,7 +2075,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   className="h-10 w-10 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622] mystic-glow"
                 />
                 <div>
-                  <h1 className="text-md font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
+                  <h1 className="text-md font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-slate-900 dark:from-white via-[#B28212] dark:via-[#E2B042] to-purple-800 dark:to-purple-400 font-[family-name:var(--font-josefin-sans)]">
                     COSMO ALMA TV
                   </h1>
                   <p className="text-[9px] uppercase tracking-[0.2em] text-[#E2B042]">Portal Egrégora CMS</p>
@@ -1854,11 +2172,42 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     <span>✂️</span> OTIMIZADOR YOUTUBE
                   </button>
                 )}
+
+                {/* Gestão de Editores tab */}
+                {userRole === "admin" && (
+                  <button
+                    onClick={() => { router.push('/gestao-editores'); setIsMobileMenuOpen(false); }}
+                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center justify-between gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20 group"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span>🎬</span> GESTÃO DE EDITORES
+                    </div>
+                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40 rounded-full group-hover:bg-[#E2B042] group-hover:text-black transition-colors">
+                      ROTA 2
+                    </span>
+                  </button>
+                )}
+
+                {/* Gestão da Loja tab */}
+                {userRole === "admin" && (
+                  <button
+                    onClick={() => { router.push('/gestao-loja'); setIsMobileMenuOpen(false); }}
+                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center justify-between gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20 group"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span>🛍️</span> GESTÃO DA LOJA
+                    </div>
+                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40 rounded-full group-hover:bg-[#E2B042] group-hover:text-black transition-colors">
+                      POD
+                    </span>
+                  </button>
+                )}
               </nav>
             </div>
 
             {/* User Info / Log out at bottom */}
-            <div className="p-4 border-t border-gray-800 bg-[#111622]/40">
+            <div className="p-4 border-t border-gray-800 bg-[#111622]/40 space-y-3">
+              <ThemeToggle variant="sidebar" />
               <div className="flex flex-col gap-2">
                 <span className="text-[10px] text-gray-400 font-mono truncate" title={currentUser.email}>
                   👤 {currentUser.email}
@@ -1890,9 +2239,85 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
       <div className={`flex-1 flex flex-col ${currentUser ? 'md:h-screen md:overflow-y-auto' : ''}`}>
         <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
         
-        {/* Tab 1: Onboarding Form */}
-        {mounted && (activeTab === "onboarding" || !currentUser) && (
-          <div className="max-w-2xl mx-auto bg-[#1A1D29] border border-[#E2B042]/20 p-8 rounded-2xl mystic-glow relative overflow-hidden">
+        {/* Tab 1: Onboarding Form & Restricted Portal Access */}
+        {mounted && (activeTab === "onboarding" || !currentUser) && (() => {
+          if (!currentUser) {
+            if (inviteValidation.status === "validating") {
+              return (
+                <div className="max-w-md mx-auto bg-[#1A1D29] border border-[#E2B042]/20 p-8 rounded-2xl text-center space-y-4 mystic-glow">
+                  <div className="animate-spin text-3xl">🌌</div>
+                  <h3 className="text-lg font-bold text-[#E2B042]">Validando Convite...</h3>
+                  <p className="text-xs text-gray-400">Verificando a autenticidade do seu link de onboarding com a egrégora.</p>
+                </div>
+              );
+            }
+
+            if (inviteValidation.status === "invalid") {
+              return (
+                <div className="max-w-md mx-auto bg-[#1A1D29] border border-red-500/30 p-8 rounded-2xl text-center space-y-4 shadow-xl">
+                  <div className="text-4xl">🔒</div>
+                  <h3 className="text-lg font-bold text-red-400">Convite Inválido ou Expirado</h3>
+                  <p className="text-xs text-gray-300 leading-relaxed">
+                    {inviteValidation.reason || "O link de convite utilizado não é mais válido ou já foi consumido."}
+                  </p>
+                  <p className="text-[11px] text-gray-500">
+                    O onboarding da Cosmo Alma TV é restrito a criadores convidados. Solicite um novo link à administração ou faça login.
+                  </p>
+                  <div className="pt-2">
+                    <button
+                      onClick={() => router.push("/login")}
+                      className="w-full py-2.5 bg-[#E2B042] hover:bg-[#D69E2E] text-black font-bold rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer"
+                    >
+                      🔑 Ir para a Tela de Login
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            if (inviteValidation.status === "none") {
+              return (
+                <div className="max-w-lg mx-auto bg-[#1A1D29]/95 border border-[#E2B042]/20 p-8 rounded-2xl text-center space-y-6 mystic-glow">
+                  <img
+                    src="/logo.png"
+                    alt="Cosmo Alma TV"
+                    className="h-16 w-16 mx-auto object-contain rounded-full border border-[#E2B042]/30 p-1 bg-[#111622] shadow-[0_0_20px_rgba(226,176,66,0.3)] animate-pulse"
+                  />
+                  <div className="space-y-1">
+                    <h2 className="text-2xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
+                      PORTAL EGRÉGORA
+                    </h2>
+                    <p className="text-[10px] uppercase tracking-[0.25em] text-[#E2B042]">Cosmo Alma TV • Condomínio Audiovisual</p>
+                  </div>
+                  <div className="bg-[#111622] border border-gray-800 p-4 rounded-xl text-left space-y-2 text-xs text-gray-300 leading-relaxed">
+                    <div className="flex items-center gap-2 text-[#E2B042] font-semibold text-xs">
+                      <span>🔒</span> Ambiente de Acesso Restrito
+                    </div>
+                    <p className="text-gray-400 text-xs">
+                      Este portal é um ambiente operacional seguro destinado aos condôminos criadores, editores e administração da Cosmo Alma TV.
+                    </p>
+                    <p className="text-gray-400 text-xs">
+                      O onboarding de novos canais parceiros é realizado exclusivamente por <strong>link de convite individual</strong> emitido pela diretoria.
+                    </p>
+                  </div>
+                  <div className="space-y-3">
+                    <button
+                      onClick={() => router.push("/login")}
+                      className="w-full py-3 bg-[#E2B042] hover:bg-[#D69E2E] text-black font-bold rounded-lg text-xs tracking-wider uppercase shadow-[0_0_15px_rgba(226,176,66,0.3)] transition-all cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <span>🔑</span> ENTRAR NO PORTAL (LOGIN)
+                    </button>
+                    <p className="text-[11px] text-gray-500">
+                      Já é um parceiro condômino? Acesse com seu e-mail cadastrado.
+                    </p>
+                  </div>
+                </div>
+              );
+            }
+          }
+
+          return (
+            <div className="max-w-2xl mx-auto bg-[#1A1D29] border border-[#E2B042]/20 p-8 rounded-2xl mystic-glow relative overflow-hidden">
             <div className="absolute top-0 right-0 h-40 w-40 bg-purple-500/10 rounded-full blur-3xl"></div>
             
             {isOnboardingCompleted ? (
@@ -2003,22 +2428,50 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     >
                       Corrigir Cadastro
                     </button>
-                    <button
-                      onClick={confirmSignature}
-                      className="px-4 py-2 border border-purple-500/40 hover:bg-purple-950/20 text-purple-300 font-bold rounded-lg text-xs tracking-wider uppercase transition-all"
-                    >
-                      Simular Webhook de Assinatura Concluída
-                    </button>
+                    {userRole === "admin" ? (
+                      <button
+                        onClick={confirmSignature}
+                        className="px-4 py-2 border border-purple-500/40 hover:bg-purple-950/20 text-purple-300 font-bold rounded-lg text-xs tracking-wider uppercase transition-all"
+                        title="Ferramenta administrativa de testes"
+                      >
+                        ⚡ Simular Assinatura (Admin)
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-gray-400 italic">
+                        ⏳ Aguardando assinatura oficial no Assinafy...
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
             ) : (
               <form onSubmit={handleOnboardingSubmit} className="space-y-6">
+                {inviteValidation.status === "valid" && (
+                  <div className="mb-6 bg-gradient-to-r from-[#E2B042]/10 to-purple-900/20 border border-[#E2B042]/30 p-4 rounded-xl flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <span className="text-2xl">🎟️</span>
+                      <div>
+                        <span className="text-xs font-bold text-[#E2B042] uppercase tracking-wider block">
+                          Convite Exclusivo Validado
+                        </span>
+                        <span className="text-[11px] text-gray-300">
+                          {inviteValidation.nome_destinatario
+                            ? `Bem-vindo(a), ${inviteValidation.nome_destinatario}! Preencha seus dados para ativar sua parceria.`
+                            : "Seu link de acesso exclusivo foi verificado com sucesso."}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 bg-green-500/20 text-green-400 border border-green-500/30 rounded-full text-[10px] font-bold">
+                      AUTORIZADO
+                    </span>
+                  </div>
+                )}
+
                 <div className="text-center mb-8">
-                  <h2 className="text-2xl font-bold tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
+                  <h2 className="text-2xl font-bold tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-amber-800 dark:from-[#E2B042] to-purple-800 dark:to-purple-400 font-[family-name:var(--font-josefin-sans)]">
                     Inscrição e Onboarding Cósmico
                   </h2>
-                  <p className="text-xs text-gray-400 mt-1">Preencha seus dados para geração e assinatura do Contrato V3</p>
+                  <p className="text-xs text-slate-600 dark:text-gray-400 mt-1 font-medium">Preencha seus dados para geração e assinatura do Contrato V3</p>
                 </div>
 
                 <div className="bg-[#1A1D29]/60 border border-purple-900/30 p-5 rounded-xl text-xs text-gray-300 leading-relaxed mb-6">
@@ -2312,7 +2765,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               </form>
             )}
           </div>
-        )}
+        );
+      })()}
 
         {/* Tab 2: Admin Dashboard */}
         {mounted && activeTab === "admin" && currentUser && userRole === "admin" && (
@@ -2352,23 +2806,23 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
             {/* YouTube Channel Stats & Monetization Countdown */}
             <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow space-y-4">
-              <div className="flex justify-between items-center border-b border-gray-800 pb-3">
+              <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800 pb-3">
                 <div>
-                  <h3 className="text-sm font-semibold uppercase tracking-wider text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
                     Métricas em Tempo Real do Canal (Cosmo Alma TV)
                   </h3>
-                  <p className="text-[10px] text-gray-500">
+                  <p className="text-[10px] text-slate-600 dark:text-gray-400 font-medium">
                     Sincronizado via YouTube API v3 • ID: {portalConfigs.youtube_channel_id}
                   </p>
                   {youtubeStats?.apiError && (
-                    <span className="inline-block mt-1 text-[10px] text-red-400 bg-red-950/30 border border-red-500/30 px-2 py-1 rounded-md max-w-md">
+                    <span className="inline-block mt-1 text-[10px] text-red-700 dark:text-red-400 bg-red-100 dark:bg-red-950/30 border border-red-300 dark:border-red-500/30 px-2 py-1 rounded-md max-w-md font-semibold">
                       ⚠️ Erro de API: {youtubeStats.apiError}. (Usando fallback de simulação)
                     </span>
                   )}
                 </div>
                 <button
                   onClick={fetchYoutubeStats}
-                  className="px-3 py-1.5 border border-purple-500/30 hover:bg-purple-950/20 text-purple-300 text-[10px] font-bold rounded-lg uppercase transition-all cursor-pointer"
+                  className="px-3 py-1.5 border border-purple-300 dark:border-purple-500/30 bg-purple-50 hover:bg-purple-100 dark:bg-transparent dark:hover:bg-purple-950/20 text-purple-900 dark:text-purple-300 text-[10px] font-bold rounded-lg uppercase transition-all cursor-pointer shadow-sm"
                 >
                   🔄 Atualizar Dados
                 </button>
@@ -2379,134 +2833,157 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   {/* Stats counters */}
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="bg-[#111622] p-3 rounded-lg border border-gray-850">
-                        <span className="text-[9px] uppercase tracking-wider text-gray-400 block mb-0.5">Inscritos</span>
-                        <span className="text-xl font-bold text-white font-mono">
+                      <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
+                        <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Inscritos</span>
+                        <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
                           {youtubeStats.subscriberCount.toLocaleString()}
                         </span>
                       </div>
-                      <div className="bg-[#111622] p-3 rounded-lg border border-gray-850">
-                        <span className="text-[9px] uppercase tracking-wider text-gray-400 block mb-0.5">Visualizações</span>
-                        <span className="text-xl font-bold text-white font-mono">
+                      <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
+                        <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Visualizações</span>
+                        <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
                           {youtubeStats.viewCount.toLocaleString()}
                         </span>
                       </div>
                     </div>
-                    <div className="bg-[#111622] p-3 rounded-lg border border-gray-850">
-                      <span className="text-[9px] uppercase tracking-wider text-gray-400 block mb-0.5">Vídeos Postados</span>
-                      <span className="text-xl font-bold text-white font-mono">
+                    <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Vídeos Postados</span>
+                      <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
                         {youtubeStats.videoCount.toLocaleString()}
                       </span>
                     </div>
                   </div>
 
                   {/* Countdown Progress Card */}
-                  <div className="md:col-span-2 bg-[#111622] p-4 rounded-lg border border-purple-500/20 space-y-4 flex flex-col justify-between">
+                  <div className="md:col-span-2 bg-slate-100/70 dark:bg-[#111622] p-4 rounded-lg border border-slate-300 dark:border-purple-500/20 space-y-4 flex flex-col justify-between shadow-sm">
                     <div>
-                      <div className="flex justify-between items-center border-b border-gray-800/60 pb-2 mb-3">
-                        <span className="text-[11px] uppercase font-bold text-[#E2B042]">Jornada de Monetização (YPP)</span>
-                        <span className="text-[10px] bg-purple-950/40 text-purple-300 border border-purple-800/40 px-2 py-0.5 rounded font-mono">
-                          Requisitos Google Atualizados
+                      <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800/60 pb-2 mb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] uppercase font-bold text-amber-800 dark:text-[#E2B042]">Jornada de Monetização (YPP)</span>
+                          <span className="text-[9px] bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-400 dark:border-emerald-500/40 px-2 py-0.5 rounded-full font-bold flex items-center gap-1.5 shadow-sm">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 animate-ping"></span>
+                            🎉 Inscrição YPP Aprovada (3.000h+)
+                          </span>
+                        </div>
+                        <span className="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/40 px-2 py-0.5 rounded font-mono font-bold">
+                          Requisitos Google YPP
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {/* Tier 1: Apoio de Fãs (Acesso Antecipado) */}
-                        <div className="bg-[#161B29] p-3 rounded-lg border border-gray-850 space-y-2.5">
+                        {/* Tier 1: Apoio de Fãs (Acesso Antecipado - APROVADO) */}
+                        <div className="bg-white dark:bg-[#161B29] p-3.5 rounded-lg border border-emerald-300 dark:border-emerald-500/30 space-y-2.5 relative overflow-hidden shadow-sm">
+                          <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-full blur-xl pointer-events-none"></div>
                           <div className="flex justify-between items-center">
-                            <span className="text-[10px] font-bold text-gray-200 uppercase">1. Apoio de Fãs</span>
-                            <span className="text-[9px] font-mono text-[#E2B042]">
-                              {Math.min(100, Math.round(((youtubeStats.subscriberCount >= 500 ? 1 : youtubeStats.subscriberCount / 500) * 0.5 + (youtubeStats.videoCount >= 3 ? 1 : youtubeStats.videoCount / 3) * 0.5) * 100))}%
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-400 uppercase">1. Apoio de Fãs</span>
+                              <span className="text-[8px] bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-600/40 px-1.5 py-0.2 rounded font-bold uppercase">
+                                Ativo & Aprovado
+                              </span>
+                            </div>
+                            <span className="text-[9px] font-mono text-emerald-800 dark:text-emerald-400 font-extrabold">
+                              100% ✅
                             </span>
                           </div>
                           
                           <div className="space-y-2 text-[11px]">
                             {/* Subs requirement */}
                             <div className="space-y-1">
-                              <div className="flex justify-between text-[10px] text-gray-400">
+                              <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
                                 <span>Inscritos: {youtubeStats.subscriberCount}/500</span>
-                                <span>{youtubeStats.subscriberCount >= 500 ? "✅" : "⚠️"}</span>
+                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado ({youtubeStats.subscriberCount})</span>
                               </div>
-                              <div className="w-full bg-gray-800 rounded-full h-1.5 overflow-hidden">
+                              <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
                                 <div
-                                  className="bg-purple-500 h-1.5 rounded-full transition-all"
-                                  style={{ width: `${Math.min(100, (youtubeStats.subscriberCount / 500) * 100)}%` }}
+                                  className="bg-emerald-600 dark:bg-emerald-500 h-1.5 rounded-full transition-all"
+                                  style={{ width: "100%" }}
                                 ></div>
                               </div>
                             </div>
 
                             {/* Videos requirement */}
                             <div className="space-y-1">
-                              <div className="flex justify-between text-[10px] text-gray-400">
+                              <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
                                 <span>Vídeos públicos (90 dias): {youtubeStats.videoCount}/3</span>
-                                <span>{youtubeStats.videoCount >= 3 ? "✅" : "⚠️"}</span>
+                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado ({youtubeStats.videoCount})</span>
                               </div>
-                              <div className="w-full bg-gray-800 rounded-full h-1.5 overflow-hidden">
+                              <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
                                 <div
-                                  className="bg-purple-500 h-1.5 rounded-full transition-all"
-                                  style={{ width: `${Math.min(100, (youtubeStats.videoCount / 3) * 100)}%` }}
+                                  className="bg-emerald-600 dark:bg-emerald-500 h-1.5 rounded-full transition-all"
+                                  style={{ width: "100%" }}
                                 ></div>
                               </div>
                             </div>
 
                             {/* Engagement requirement */}
-                            <div className="text-[10px] text-gray-400 border-t border-gray-800 pt-1.5 space-y-1">
-                              <span className="block font-semibold text-gray-300">Engajamento (Um dos dois):</span>
-                              <p className="flex items-center gap-1 text-[9px]">
-                                <span>⚠️</span>
-                                <span>3.000 horas públicas (12 meses)</span>
-                              </p>
-                              <p className="flex items-center gap-1 text-[9px]">
-                                <span>⚠️</span>
-                                <span>3M de views no Shorts (90 dias)</span>
+                            <div className="text-[10px] text-slate-600 dark:text-gray-400 border-t border-gray-200 dark:border-gray-800 pt-1.5 space-y-1.5">
+                              <span className="block font-bold text-slate-800 dark:text-gray-200">Requisito de Horas Públicas:</span>
+                              <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/30 rounded p-1.5 text-[9px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between font-semibold">
+                                <div className="flex items-center gap-1.5">
+                                  <span>✨</span>
+                                  <span>&gt; 3.000 horas alcançadas</span>
+                                </div>
+                                <span className="font-bold text-emerald-800 dark:text-emerald-400">YPP Aprovado</span>
+                              </div>
+                              <p className="text-[8.5px] text-slate-600 dark:text-gray-400 leading-tight">
+                                Recursos liberados: Clubes de Canais (Membros), Super Chats, Stickers, Valeu Demais e Shopping.
                               </p>
                             </div>
                           </div>
                         </div>
 
                         {/* Tier 2: Receita de Anúncios (Parceria Completa) */}
-                        <div className="bg-[#161B29] p-3 rounded-lg border border-gray-850 space-y-2.5">
+                        <div className="bg-white dark:bg-[#161B29] p-3.5 rounded-lg border border-purple-300 dark:border-purple-500/30 space-y-2.5 relative overflow-hidden shadow-sm">
                           <div className="flex justify-between items-center">
-                            <span className="text-[10px] font-bold text-gray-200 uppercase">2. Receitas de Anúncios</span>
-                            <span className="text-[9px] font-mono text-[#E2B042]">
-                              {Math.min(100, Math.round((youtubeStats.subscriberCount / 1000) * 100))}%
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold text-purple-900 dark:text-gray-200 uppercase">2. Receitas de Anúncios</span>
+                              <span className="text-[8px] bg-purple-100 text-purple-900 border border-purple-300 dark:bg-purple-900/60 dark:text-purple-300 dark:border-purple-600/40 px-1.5 py-0.2 rounded font-bold uppercase">
+                                Reta Final
+                              </span>
+                            </div>
+                            <span className="text-[9px] font-mono text-amber-800 dark:text-[#E2B042] font-extrabold">
+                              {Math.min(100, Math.round(((youtubeStats.subscriberCount >= 1000 ? 1 : youtubeStats.subscriberCount / 1000) * 0.5 + 0.75 * 0.5) * 100))}%
                             </span>
                           </div>
                           
                           <div className="space-y-2 text-[11px]">
                             {/* Subs requirement */}
                             <div className="space-y-1">
-                              <div className="flex justify-between text-[10px] text-gray-400">
+                              <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
                                 <span>Inscritos: {youtubeStats.subscriberCount}/1.000</span>
-                                <span>{youtubeStats.subscriberCount >= 1000 ? "✅" : "⚠️"}</span>
+                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado ({youtubeStats.subscriberCount})</span>
                               </div>
-                              <div className="w-full bg-gray-800 rounded-full h-1.5 overflow-hidden">
+                              <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
                                 <div
-                                  className="bg-gradient-to-r from-purple-500 to-[#E2B042] h-1.5 rounded-full transition-all"
-                                  style={{ width: `${Math.min(100, (youtubeStats.subscriberCount / 1000) * 100)}%` }}
+                                  className="bg-gradient-to-r from-purple-500 to-emerald-500 h-1.5 rounded-full transition-all"
+                                  style={{ width: "100%" }}
                                 ></div>
                               </div>
                             </div>
 
                             {/* Engagement requirement */}
-                            <div className="text-[10px] text-gray-400 border-t border-gray-800 pt-1.5 space-y-1 mt-6">
-                              <span className="block font-semibold text-gray-300">Engajamento (Um dos dois):</span>
-                              <p className="flex items-center gap-1 text-[9px]">
-                                <span>⚠️</span>
-                                <span>4.000 horas públicas (12 meses)</span>
-                              </p>
-                              <p className="flex items-center gap-1 text-[9px]">
-                                <span>⚠️</span>
-                                <span>10M de views no Shorts (90 dias)</span>
+                            <div className="text-[10px] text-slate-600 dark:text-gray-400 border-t border-gray-200 dark:border-gray-800 pt-1.5 space-y-1.5">
+                              <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
+                                <span>Horas públicas (12 meses): &gt; 3.000 / 4.000h</span>
+                                <span className="text-amber-800 dark:text-[#E2B042] font-mono font-bold">75%+</span>
+                              </div>
+                              <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
+                                <div
+                                  className="bg-gradient-to-r from-purple-600 to-amber-500 h-1.5 rounded-full transition-all"
+                                  style={{ width: "75%" }}
+                                ></div>
+                              </div>
+                              <p className="text-[8.5px] text-slate-600 dark:text-gray-400 leading-tight pt-0.5">
+                                Faltando menos de 1.000 horas para liberação dos anúncios do AdSense nos vídeos longos e Shorts.
                               </p>
                             </div>
                           </div>
                         </div>
                       </div>
                     </div>
-                    <div className="text-[9px] text-gray-500 italic pt-2 border-t border-gray-800 flex justify-between">
-                      <span>* Nota: O canal no momento não está monetizado, logo o AdSense bruto acumulado é R$ 0,00.</span>
-                      <span>Horas/Shorts devem ser acompanhados no YouTube Studio.</span>
+                    <div className="text-[9.5px] text-slate-600 dark:text-gray-400 font-medium italic pt-2 border-t border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row justify-between gap-1">
+                      <span>* Status Oficial: Inscrição aceita no YPP (Nível 1 - Apoio de Fãs ativo com 3.000h+).</span>
+                      <span className="text-gray-500">Próximo marco: 4.000 horas públicas para liberação completa dos anúncios do AdSense.</span>
                     </div>
                   </div>
                 </div>
@@ -2522,10 +2999,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               {/* Chart 1: AdSense Revenue */}
               <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow space-y-3 relative overflow-hidden">
                 <div className="flex justify-between items-center">
-                  <h4 className="text-sm font-semibold uppercase tracking-wider text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
+                  <h4 className="text-sm font-bold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
                     Histórico Faturamento AdSense
                   </h4>
-                  <span className="text-[10px] text-gray-500 font-mono">Últimos 6 meses</span>
+                  <span className="text-[10px] text-slate-700 dark:text-gray-400 font-bold font-mono">Últimos 6 meses</span>
                 </div>
                 
                 <div className="h-44 w-full flex items-center justify-center relative pt-4">
@@ -2566,62 +3043,126 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     </svg>
                   ) : (
                     <div className="relative z-10 flex flex-col items-center justify-center text-center space-y-2 p-4 bg-[#111622]/85 border border-purple-500/10 rounded-lg backdrop-blur-sm mx-auto max-w-[280px] shadow-[0_0_20px_rgba(123,31,162,0.1)]">
-                      <div className="w-8 h-8 rounded-full bg-purple-950/50 border border-[#E2B042]/30 flex items-center justify-center text-[#E2B042] animate-pulse">
-                        🔒
+                      <div className="w-8 h-8 rounded-full bg-emerald-950/50 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                        ✨
                       </div>
                       <div>
-                        <h5 className="text-[11px] font-bold text-gray-200 uppercase">Aguardando Monetização</h5>
+                        <h5 className="text-[11px] font-bold text-gray-200 uppercase">YPP Nível 1 Desbloqueado</h5>
                         <p className="text-[9px] text-gray-400 mt-1 leading-relaxed">
-                          O gráfico de receitas será desbloqueado quando o canal for aprovado no YPP e registrar o primeiro faturamento.
+                          Canal aceito no Programa de Parcerias (3.000h+). O faturamento de anúncios AdSense será registrado assim que atingir a meta de 4.000 horas.
                         </p>
                       </div>
                     </div>
                   )}
                 </div>
 
-                <div className="flex justify-between text-[9px] text-gray-500 font-mono">
+                <div className="flex justify-between text-[9px] text-slate-700 dark:text-gray-400 font-mono font-bold">
                   {fechamentos.length > 0 && fechamentos.some(f => f.receita_bruta_adsense > 0) ? (
                     chartData.points.map((pt: any, idx: number) => (
-                      <span key={idx}>{pt.label} (R$ {pt.val.toLocaleString()})</span>
+                      <span key={idx} className="font-semibold">{pt.label} (R$ {pt.val.toLocaleString()})</span>
                     ))
                   ) : (
-                    <span className="w-full text-center text-[10px] text-gray-500/80">
-                      Nenhum fechamento faturado registrado ainda (Canal não monetizado)
+                    <span className="w-full text-center text-[10px] text-slate-600 dark:text-gray-500 font-medium">
+                      Nenhum fechamento faturado de AdSense registrado ainda (Aguardando liberação de anúncios a 4.000h)
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Chart 2: Paid Traffic */}
-              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow space-y-3">
+              {/* Chart 2: Paid Traffic (Real Financial Module Integration) */}
+              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow space-y-3 relative overflow-hidden">
                 <div className="flex justify-between items-center">
-                  <h4 className="text-sm font-semibold uppercase tracking-wider text-purple-400 font-[family-name:var(--font-josefin-sans)]">
-                    Investimento em Tráfego Pago
-                  </h4>
-                  <span className="text-[10px] text-gray-500 font-mono">Conversão / Ads</span>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-bold uppercase tracking-wider text-purple-900 dark:text-purple-400 font-[family-name:var(--font-josefin-sans)]">
+                      Investimento em Tráfego Pago
+                    </h4>
+                    <span className="text-[9px] bg-purple-100 text-purple-900 border border-purple-300 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800/40 px-1.5 py-0.2 rounded font-mono font-bold">
+                      Módulo Financeiro
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-700 dark:text-gray-400 font-bold font-mono">Últimos 6 meses</span>
                 </div>
-                <div className="h-44 w-full flex items-end pt-4">
-                  <svg className="w-full h-full" viewBox="0 0 400 150">
-                    {/* Grid lines */}
+
+                <div className="h-44 w-full flex items-center justify-center relative pt-4">
+                  {/* Background Grid lines */}
+                  <svg className="absolute inset-0 w-full h-full" viewBox="0 0 400 150">
                     <line x1="0" y1="20" x2="400" y2="20" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
                     <line x1="0" y1="60" x2="400" y2="60" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
                     <line x1="0" y1="100" x2="400" y2="100" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
-                    {/* Bar charts representing traffic */}
-                    <rect x="25" y="110" width="20" height="40" rx="3" fill="#7B1FA2" opacity="0.8" />
-                    <rect x="90" y="90" width="20" height="60" rx="3" fill="#7B1FA2" opacity="0.8" />
-                    <rect x="155" y="70" width="20" height="80" rx="3" fill="#7B1FA2" opacity="0.8" />
-                    <rect x="220" y="55" width="20" height="95" rx="3" fill="#7B1FA2" opacity="0.8" />
-                    <rect x="285" y="40" width="20" height="110" rx="3" fill="#7B1FA2" opacity="0.8" />
-                    <rect x="350" y="20" width="20" height="130" rx="3" fill="#E2B042" />
                   </svg>
+
+                  {historicoTrafego.length > 0 && historicoTrafego.some(p => p.total > 0) ? (
+                    <svg className="w-full h-full relative z-10" viewBox="0 0 400 150">
+                      <defs>
+                        <linearGradient id="trafficBarGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                          <stop offset="0%" stopColor="#E2B042" />
+                          <stop offset="100%" stopColor="#7B1FA2" />
+                        </linearGradient>
+                      </defs>
+                      {(() => {
+                        const maxVal = Math.max(...historicoTrafego.map(p => p.total), 500);
+                        return historicoTrafego.map((p, idx) => {
+                          const barWidth = 28;
+                          const spacing = (400 - 40) / historicoTrafego.length;
+                          const x = 25 + idx * spacing;
+                          const barHeight = Math.max(4, (p.total / maxVal) * 105);
+                          const y = 135 - barHeight;
+                          return (
+                            <g key={idx}>
+                              <rect
+                                x={x}
+                                y={y}
+                                width={barWidth}
+                                height={barHeight}
+                                rx={4}
+                                fill="url(#trafficBarGrad)"
+                                opacity={p.total > 0 ? 0.95 : 0.25}
+                              />
+                              {p.total > 0 && (
+                                <text
+                                  x={x + barWidth / 2}
+                                  y={Math.max(15, y - 5)}
+                                  textAnchor="middle"
+                                  fill="#E2B042"
+                                  fontSize="9"
+                                  fontFamily="monospace"
+                                  fontWeight="bold"
+                                >
+                                  R${p.total >= 1000 ? `${(p.total / 1000).toFixed(1)}k` : p.total}
+                                </text>
+                              )}
+                            </g>
+                          );
+                        });
+                      })()}
+                    </svg>
+                  ) : (
+                    <div className="relative z-10 flex flex-col items-center justify-center text-center space-y-2 p-4 bg-[#111622]/85 border border-purple-500/10 rounded-lg backdrop-blur-sm mx-auto max-w-[280px] shadow-[0_0_20px_rgba(123,31,162,0.1)]">
+                      <div className="w-8 h-8 rounded-full bg-purple-950/50 border border-purple-500/30 flex items-center justify-center text-purple-400">
+                        📢
+                      </div>
+                      <div>
+                        <h5 className="text-[11px] font-bold text-gray-200 uppercase">Sem Investimento Registrado</h5>
+                        <p className="text-[9px] text-gray-400 mt-1 leading-relaxed">
+                          Nenhum lançamento de "Tráfego Pago" registrado nos últimos 6 meses no módulo Financeiro.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div className="flex justify-between text-[9px] text-gray-500 font-mono">
-                  <span>Jan (R$ 500)</span>
-                  <span>Fev</span>
-                  <span>Mar</span>
-                  <span>Abr</span>
-                  <span>Mai</span>
-                  <span>Jun (R$ 2.2k)</span>
+
+                <div className="flex justify-between text-[9px] text-slate-700 dark:text-gray-400 font-mono font-bold px-2">
+                  {historicoTrafego.length > 0 ? (
+                    historicoTrafego.map((p, idx) => (
+                      <span key={idx} className={p.total > 0 ? "text-amber-800 dark:text-[#E2B042] font-bold" : "text-slate-600 dark:text-gray-500"}>
+                        {p.label} {p.total > 0 ? `(R$ ${p.total.toLocaleString("pt-BR")})` : "(R$ 0)"}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="w-full text-center text-[10px] text-slate-600 dark:text-gray-500 font-medium">
+                      Sincronizando com módulo financeiro...
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -2632,12 +3173,12 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               {/* Creator List */}
               <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl lg:col-span-2 space-y-4">
                 <div className="flex justify-between items-center">
-                  <h3 className="text-lg font-semibold tracking-wider font-[family-name:var(--font-josefin-sans)]">
+                  <h3 className="text-lg font-bold tracking-wider text-slate-900 dark:text-white font-[family-name:var(--font-josefin-sans)]">
                     Condôminos Registrados
                   </h3>
                   <button
                     onClick={resetDB}
-                    className="text-[10px] uppercase tracking-wider text-red-400 hover:text-red-300 font-semibold"
+                    className="text-[10px] uppercase tracking-wider text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 font-bold px-2 py-1 bg-red-50 hover:bg-red-100 dark:bg-transparent rounded border border-red-200 dark:border-transparent transition-all cursor-pointer"
                   >
                     Reiniciar Banco
                   </button>
@@ -2646,41 +3187,41 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
-                      <tr className="border-b border-gray-800 text-gray-400 uppercase tracking-wider">
-                        <th className="pb-3 font-semibold">Nome Canal / Comercial</th>
-                        <th className="pb-3 font-semibold">Status Operacional</th>
-                        <th className="pb-3 font-semibold text-center">Vídeos/Semana</th>
-                        <th className="pb-3 font-semibold text-right">AdSense Bruto</th>
-                        <th className="pb-3 font-semibold text-center">Ações Simulação</th>
+                      <tr className="border-b border-gray-200 dark:border-gray-800 text-slate-700 dark:text-gray-400 uppercase tracking-wider text-[11px] font-bold">
+                        <th className="pb-3 font-bold">Nome Canal / Comercial</th>
+                        <th className="pb-3 font-bold">Status Operacional</th>
+                        <th className="pb-3 font-bold text-center">Vídeos/Semana</th>
+                        <th className="pb-3 font-bold text-right">AdSense Bruto</th>
+                        <th className="pb-3 font-bold text-center">Ações Simulação</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-800">
+                    <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
                       {condominos.map(c => {
                         const statusColors = {
-                          AGUARDANDO_ASSINATURA: "border-gray-500 text-gray-400 bg-gray-900/40",
-                          ATIVO_PENDENTE_PAGAMENTO: "border-yellow-600 text-yellow-400 bg-yellow-950/20",
-                          ATIVO_ADIMPLENTE: "border-[#38A169] text-[#38A169] bg-green-950/20",
-                          SUSPENSO_INADIMPLENCIA: "border-[#E53E3E] text-[#E53E3E] bg-red-950/20",
-                          BLOQUEADO_ASSIDUIDADE: "border-orange-500 text-orange-400 bg-orange-950/20"
+                          AGUARDANDO_ASSINATURA: "border-slate-300 text-slate-700 bg-slate-100 dark:border-gray-500 dark:text-gray-400 dark:bg-gray-900/40",
+                          ATIVO_PENDENTE_PAGAMENTO: "border-amber-400 text-amber-900 bg-amber-50 dark:border-yellow-600 dark:text-yellow-400 dark:bg-yellow-950/20",
+                          ATIVO_ADIMPLENTE: "border-emerald-500 text-emerald-800 bg-emerald-50 dark:border-[#38A169] dark:text-[#38A169] dark:bg-green-950/20",
+                          SUSPENSO_INADIMPLENCIA: "border-rose-400 text-rose-800 bg-rose-50 dark:border-[#E53E3E] dark:text-[#E53E3E] dark:bg-red-950/20",
+                          BLOQUEADO_ASSIDUIDADE: "border-orange-400 text-orange-900 bg-orange-50 dark:border-orange-500 dark:text-orange-400 dark:bg-orange-950/20"
                         };
 
                         return (
-                          <tr key={c.id} className="hover:bg-white/[0.02] transition-colors">
+                          <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors">
                             <td className="py-3.5">
-                              <span className="font-semibold text-white block">{c.nome_comercial}</span>
-                              <span className="text-[10px] text-gray-500">{c.email}</span>
+                              <span className="font-bold text-slate-900 dark:text-white block">{c.nome_comercial}</span>
+                              <span className="text-[10px] text-slate-500 dark:text-gray-400">{c.email}</span>
                             </td>
                             <td className="py-3.5">
                               <span className={`px-2 py-0.5 border rounded text-[9px] font-bold uppercase ${statusColors[c.status_operacional]}`}>
-                                {c.status_operacional.replace("_", " ")}
+                                {c.status_operacional.replace(/_/g, " ")}
                               </span>
                             </td>
                             <td className="py-3.5 text-center font-mono">
-                              <span className={c.videos_entregues_esta_semana >= 1 ? "text-green-400" : "text-red-400"}>
+                              <span className={`font-bold ${c.videos_entregues_esta_semana >= 1 ? "text-emerald-700 dark:text-green-400" : "text-rose-700 dark:text-red-400"}`}>
                                 {c.videos_entregues_esta_semana} / 3
                               </span>
                             </td>
-                            <td className="py-3.5 text-right font-semibold font-mono text-gray-300">
+                            <td className="py-3.5 text-right font-bold font-mono text-slate-800 dark:text-gray-300">
                               R$ {c.receita_adsense_gerada.toFixed(2)}
                             </td>
                             <td className="py-3.5 text-center">
@@ -2688,14 +3229,14 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                 <button
                                   onClick={() => triggerAsaasWebhook(c.id, "PAYMENT_RECEIVED")}
                                   title="Simular pagamento Asaas"
-                                  className="px-1.5 py-1 bg-green-900/60 text-green-300 rounded hover:bg-green-800/80 text-[10px]"
+                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded shadow-sm text-[10px] transition-all cursor-pointer"
                                 >
                                   💲 Pago
                                 </button>
                                 <button
                                    onClick={() => triggerAsaasWebhook(c.id, "PAYMENT_OVERDUE")}
                                    title="Simular atraso > 10 dias"
-                                   className="px-1.5 py-1 bg-red-900/60 text-red-300 rounded hover:bg-red-800/80 text-[10px]"
+                                   className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded shadow-sm text-[10px] transition-all cursor-pointer"
                                  >
                                    ⚠️ Atraso
                                  </button>
@@ -2705,17 +3246,17 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                      if (pId !== null) handleSavePlaylistId(c.id, pId);
                                    }}
                                    title="Associar Playlist do YouTube"
-                                   className="px-1.5 py-1 bg-purple-900/60 text-purple-300 rounded hover:bg-purple-800/80 text-[10px]"
+                                   className="px-2 py-1 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded shadow-sm text-[10px] transition-all cursor-pointer"
                                  >
                                    ✏️ Playlist
                                  </button>
                                  <button
-                                   onClick={() => handleDeleteCondomino(c.id, c.nome_comercial)}
-                                   title="Deletar condomínio de teste"
-                                   className="px-1.5 py-1 bg-red-950/40 text-red-400 border border-red-900/50 rounded hover:bg-red-900/40 text-[10px]"
-                                 >
-                                   🗑️ Excluir
-                                 </button>
+                                    onClick={() => handleDeleteCondomino(c.id, c.nome_comercial)}
+                                    title="Deletar condomínio de teste"
+                                    className="px-2 py-1 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded shadow-sm text-[10px] transition-all cursor-pointer"
+                                  >
+                                    🗑️ Excluir
+                                  </button>
                                </div>
                              </td>
                           </tr>
@@ -2986,6 +3527,199 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
             </div>
 
+            {/* Gerenciador de Convites de Onboarding (Admin) */}
+            <div className="bg-[#1A1D29] border border-purple-500/30 p-6 rounded-xl mystic-glow mt-8 space-y-6">
+              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-gray-800 pb-4">
+                <div>
+                  <h3 className="text-base font-bold text-[#E2B042] uppercase tracking-wider font-[family-name:var(--font-josefin-sans)] flex items-center gap-2">
+                    <span>🎟️</span> Gerenciador de Convites de Onboarding
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Gere links seguros com token exclusivo para convidar novos criadores para o condomínio.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchConvites}
+                  className="px-3 py-1.5 border border-gray-700 hover:border-[#E2B042]/40 rounded-lg text-xs text-gray-300 hover:text-white transition-all self-start sm:self-auto cursor-pointer flex items-center gap-1.5"
+                >
+                  <span>🔄</span> Atualizar Lista
+                </button>
+              </div>
+
+              {/* Form de Criação de Convite */}
+              <form onSubmit={handleCriarConvite} className="bg-[#111622] p-5 rounded-xl border border-gray-800/80 space-y-4">
+                <h4 className="text-xs font-bold text-[#E2B042] uppercase tracking-wider">
+                  ➕ Gerar Novo Link de Convite
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
+                      Nome do Criador / Canal (Opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Canal Místico"
+                      value={novoConviteNome}
+                      onChange={e => setNovoConviteNome(e.target.value)}
+                      className="w-full bg-[#1A1D29] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
+                      E-mail do Criador (Opcional - Restringe o Convite)
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="criador@exemplo.com"
+                      value={novoConviteEmail}
+                      onChange={e => setNovoConviteEmail(e.target.value)}
+                      className="w-full bg-[#1A1D29] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
+                      Validade do Convite
+                    </label>
+                    <select
+                      value={novoConviteDias}
+                      onChange={e => setNovoConviteDias(Number(e.target.value))}
+                      className="w-full bg-[#1A1D29] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors"
+                    >
+                      <option value={3}>3 dias</option>
+                      <option value={7}>7 dias (Padrão)</option>
+                      <option value={15}>15 dias</option>
+                      <option value={30}>30 dias</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="submit"
+                    disabled={gerandoConvite}
+                    className="px-5 py-2.5 bg-[#E2B042] hover:bg-[#D69E2E] text-black font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-[0_0_12px_rgba(226,176,66,0.3)] disabled:opacity-50 cursor-pointer"
+                  >
+                    {gerandoConvite ? "Gerando Token..." : "⚡ Criar Link de Convite Seguro"}
+                  </button>
+                </div>
+              </form>
+
+              {/* Caixa de Destaque com o Último Link Gerado */}
+              {ultimoLinkGerado && (
+                <div className="bg-gradient-to-r from-[#E2B042]/10 via-purple-900/20 to-transparent border border-[#E2B042]/40 p-4 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-fade-in">
+                  <div className="overflow-hidden">
+                    <span className="text-[10px] uppercase tracking-wider text-[#E2B042] font-bold block mb-1">
+                      🎉 Link de Convite Gerado com Sucesso:
+                    </span>
+                    <span className="text-xs font-mono text-gray-200 select-all break-all">
+                      {ultimoLinkGerado}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(ultimoLinkGerado);
+                      setCopiadoId("recente");
+                      setTimeout(() => setCopiadoId(null), 2500);
+                    }}
+                    className="px-4 py-2 bg-[#E2B042] text-black font-bold text-xs rounded-lg uppercase tracking-wider shrink-0 transition-all hover:bg-[#D69E2E] cursor-pointer"
+                  >
+                    {copiadoId === "recente" ? "✅ Copiado!" : "📋 Copiar Link"}
+                  </button>
+                </div>
+              )}
+
+              {/* Tabela de Convites */}
+              <div className="overflow-x-auto border border-gray-800 rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#111622] text-gray-400 uppercase text-[10px] tracking-wider border-b border-gray-800">
+                    <tr>
+                      <th className="py-3 px-4">Destinatário</th>
+                      <th className="py-3 px-4">Token</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Expira em</th>
+                      <th className="py-3 px-4 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-800/60 bg-[#1A1D29]/40">
+                    {loadingConvites ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-gray-500">
+                          Carregando convites...
+                        </td>
+                      </tr>
+                    ) : convitesList.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-gray-500">
+                          Nenhum convite emitido até o momento.
+                        </td>
+                      </tr>
+                    ) : (
+                      convitesList.map((conv) => {
+                        const isExpired = new Date(conv.expira_em) < new Date();
+                        const isUsed = conv.usado;
+                        const statusBadge = isUsed ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                            UTILIZADO
+                          </span>
+                        ) : isExpired ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/40">
+                            EXPIRADO
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-500/20 text-green-400 border border-green-500/40">
+                            ATIVO
+                          </span>
+                        );
+
+                        return (
+                          <tr key={conv.id} className="hover:bg-[#111622]/60 transition-colors">
+                            <td className="py-3 px-4">
+                              <span className="font-semibold text-white block">
+                                {conv.nome_destinatario || "— (Qualquer Criador)"}
+                              </span>
+                              {conv.email && (
+                                <span className="text-[10px] text-gray-400 block font-mono">
+                                  {conv.email}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-[11px] text-[#E2B042]">
+                              {conv.token.substring(0, 10)}...{conv.token.substring(conv.token.length - 6)}
+                            </td>
+                            <td className="py-3 px-4">{statusBadge}</td>
+                            <td className="py-3 px-4 text-gray-400">
+                              {new Date(conv.expira_em).toLocaleDateString("pt-BR")}
+                            </td>
+                            <td className="py-3 px-4 text-right space-x-2">
+                              {!isUsed && !isExpired && (
+                                <button
+                                  type="button"
+                                  onClick={() => copiarLinkConvite(conv.token, conv.id)}
+                                  className="px-2.5 py-1 bg-gray-800 hover:bg-[#E2B042]/20 hover:text-[#E2B042] text-gray-300 rounded text-[10px] font-semibold transition-all cursor-pointer"
+                                >
+                                  {copiadoId === conv.id ? "✅ Copiado!" : "📋 Copiar Link"}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleDeletarConvite(conv.id)}
+                                className="px-2 py-1 text-red-400 hover:text-red-300 hover:bg-red-950/30 rounded text-[10px] transition-all cursor-pointer"
+                                title="Revogar convite"
+                              >
+                                🗑️
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             {/* Configurações Globais do Portal (Admin settings) */}
             <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow mt-8">
               <h3 className="text-base font-bold text-[#E2B042] uppercase tracking-wider font-[family-name:var(--font-josefin-sans)] mb-4">
@@ -3142,16 +3876,16 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center bg-[#1A1D29] border border-gray-800 p-4 rounded-xl gap-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-md font-semibold text-[#E2B042] uppercase tracking-wider font-[family-name:var(--font-josefin-sans)]">
+                    <h2 className="text-md font-bold text-amber-800 dark:text-[#E2B042] uppercase tracking-wider font-[family-name:var(--font-josefin-sans)]">
                       Controle Financeiro & Conciliação Bancária
                     </h2>
                     {asaasBalance && (
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${isConciliado ? 'bg-green-950/60 text-green-400 border border-green-800/60' : 'bg-amber-950/60 text-amber-300 border border-amber-800/60'}`}>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${isConciliado ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-green-950/60 dark:text-green-400 dark:border-green-800/60' : 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60'}`}>
                         {isConciliado ? "🟢 100% Conciliado" : "🟡 Divergência de Caixa"}
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-gray-400 mt-0.5">Encontro de contas fiel integrado ao banco Asaas e relatórios executivos para sócios</p>
+                  <p className="text-[10px] text-slate-600 dark:text-gray-400 mt-0.5 font-medium">Encontro de contas fiel integrado ao banco Asaas e relatórios executivos para sócios</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -3159,7 +3893,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     type="button"
                     disabled={syncingAsaas}
                     onClick={handleSincronizarAsaas}
-                    className="px-3 py-2 bg-blue-950/40 hover:bg-blue-900/50 disabled:bg-gray-800 text-blue-300 border border-blue-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5"
+                    className="px-3 py-2 bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-300 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 dark:text-blue-300 dark:border-blue-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
                     title="Sincronizar pagamentos e transferências da conta Asaas"
                   >
                     {syncingAsaas ? (
@@ -3173,9 +3907,25 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
                   <button
                     type="button"
+                    disabled={migratingAsaas}
+                    onClick={handleMigrarAsaasPJ}
+                    className="px-3 py-2 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 dark:text-purple-300 dark:border-purple-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
+                    title="Migrar condôminos ativos para a conta Asaas PJ (Cosmo Alma TV LTDA)"
+                  >
+                    {migratingAsaas ? (
+                      <>
+                        <span className="animate-spin text-xs">🌀</span> Migrando PJ...
+                      </>
+                    ) : (
+                      <>🏛️ Migrar para Asaas PJ</>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
                     disabled={deduplicandoLoading}
                     onClick={handleDeduplicarTransacoes}
-                    className="px-3 py-2 bg-amber-950/30 hover:bg-amber-900/40 disabled:bg-gray-800 text-amber-300 border border-amber-800/30 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5"
+                    className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 dark:bg-amber-950/30 dark:hover:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800/30 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
                     title="Auditar e remover duplicidades de cotas e transações"
                   >
                     {deduplicandoLoading ? (
@@ -3190,7 +3940,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   <button
                     type="button"
                     onClick={handleExportCSV}
-                    className="px-3 py-2 bg-emerald-950/40 hover:bg-emerald-900/40 text-emerald-300 border border-emerald-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5"
+                    className="px-3 py-2 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 dark:text-emerald-300 dark:border-emerald-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
                     title="Exportar extrato do mês em formato CSV / Planilha"
                   >
                     📥 Exportar CSV
@@ -3204,8 +3954,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     📊 Apresentação aos Sócios (PDF)
                   </button>
 
-                  <div className="flex items-center gap-1.5 pl-2 border-l border-gray-800">
-                    <label className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold">Mês:</label>
+                  <div className="flex items-center gap-1.5 pl-2 border-l border-gray-200 dark:border-gray-800">
+                    <label className="text-[10px] text-slate-700 dark:text-gray-400 uppercase tracking-wide font-bold">Mês:</label>
                     <input
                       type="month"
                       value={filtroMes}
@@ -3213,7 +3963,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                         setFiltroMes(e.target.value);
                         fetchTransacoes(e.target.value);
                       }}
-                      className="bg-[#111622] border border-gray-800 text-white rounded-lg px-2.5 py-1.5 text-xs focus:border-[#E2B042] focus:outline-none"
+                      className="bg-white dark:bg-[#111622] border border-gray-300 dark:border-gray-800 text-slate-900 dark:text-white rounded-lg px-2.5 py-1.5 text-xs focus:border-[#E2B042] focus:outline-none font-semibold shadow-sm"
                     />
                   </div>
                 </div>
@@ -3223,96 +3973,95 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 
                 {/* 1. Saldo Real em Conta Asaas */}
-                <div className="bg-[#1A1D29] border border-blue-900/40 p-5 rounded-xl mystic-glow relative overflow-hidden bg-gradient-to-br from-[#1A1D29] via-[#161B29] to-[#121E33]">
+                <div className="bg-white dark:bg-[#1A1D29] border border-blue-200 dark:border-blue-900/40 p-5 rounded-xl mystic-glow relative overflow-hidden bg-gradient-to-br from-blue-50/60 via-white to-blue-50/20 dark:from-[#1A1D29] dark:via-[#161B29] dark:to-[#121E33] shadow-sm">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-blue-300 font-semibold flex items-center gap-1">
+                    <span className="text-[10px] uppercase tracking-wider text-blue-900 dark:text-blue-300 font-bold flex items-center gap-1">
                       <span>🏦</span> Saldo Real em Conta (Asaas)
                     </span>
                     <button
                       type="button"
                       onClick={fetchAsaasBalance}
                       disabled={loadingAsaasBalance}
-                      className="text-[10px] text-blue-400 hover:text-blue-200 transition-colors cursor-pointer disabled:opacity-50"
+                      className="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 font-bold transition-colors cursor-pointer disabled:opacity-50"
                       title="Atualizar saldo bancário do Asaas agora"
                     >
                       {loadingAsaasBalance ? "🌀..." : "🔄 Atualizar"}
                     </button>
                   </div>
-                  <span className="text-2xl lg:text-3xl font-bold font-[family-name:var(--font-josefin-sans)] text-blue-400 block">
+                  <span className="text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] text-blue-700 dark:text-blue-400 block">
                     {loadingAsaasBalance && !asaasBalance ? (
                       <span className="text-xs text-gray-400 animate-pulse">Consultando banco...</span>
                     ) : (
                       `R$ ${(asaasBalance?.saldoAsaasReal ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                     )}
                   </span>
-                  <div className="mt-2 pt-2 border-t border-gray-800/80 flex flex-col gap-0.5 text-[10px]">
-                    <div className="flex justify-between text-gray-400">
+                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex flex-col gap-0.5 text-[10px]">
+                    <div className="flex justify-between text-slate-600 dark:text-gray-400 font-medium">
                       <span>Status Reconciliação:</span>
-                      <span className={isConciliado ? "text-green-400 font-bold" : "text-amber-400 font-bold"}>
+                      <span className={isConciliado ? "text-emerald-700 dark:text-green-400 font-bold" : "text-amber-700 dark:text-amber-400 font-bold"}>
                         {isConciliado ? "🟢 Bateu 100%" : `🟡 Dif. R$ ${Math.abs(diferencaConciliacao).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
                       </span>
                     </div>
                     {asaasBalance && asaasBalance.saldoAsaasBloqueado > 0 ? (
-                      <div className="flex justify-between text-gray-500">
+                      <div className="flex justify-between text-slate-500 dark:text-gray-500">
                         <span>A liberar/bloqueado:</span>
                         <span>R$ {asaasBalance.saldoAsaasBloqueado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                       </div>
                     ) : (
-                      <div className="flex justify-between text-gray-500">
+                      <div className="flex justify-between text-slate-500 dark:text-gray-500">
                         <span>Origem dos Dados:</span>
-                        <span className="text-blue-300/80 font-mono">API Oficial Asaas</span>
+                        <span className="text-blue-600 dark:text-blue-300/80 font-mono font-medium">API Oficial Asaas</span>
                       </div>
                     )}
                   </div>
                 </div>
 
                 {/* 2. Total de Entradas do Mês */}
-                <div className="bg-[#1A1D29] border border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden">
+                <div className="bg-white dark:bg-[#1A1D29] border border-gray-200 dark:border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden shadow-sm">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-gray-400">Entradas ({filtroMes})</span>
+                    <span className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-gray-400 font-bold">Entradas ({filtroMes})</span>
                     <span className="text-xs">📈</span>
                   </div>
-                  <span className="text-2xl lg:text-3xl font-bold font-[family-name:var(--font-josefin-sans)] text-[#38A169] block">
+                  <span className="text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] text-emerald-700 dark:text-[#38A169] block">
                     R$ {totalEntradas.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <div className="mt-2 pt-2 border-t border-gray-800/80 flex justify-between text-[10px] text-gray-400">
+                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex justify-between text-[10px] text-slate-600 dark:text-gray-400 font-medium">
                     <span>Cotas: R$ {totalCotas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                     <span>Adsense: R$ {totalAdsense.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                   </div>
                 </div>
 
                 {/* 3. Total de Saídas do Mês */}
-                <div className="bg-[#1A1D29] border border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden">
+                <div className="bg-white dark:bg-[#1A1D29] border border-gray-200 dark:border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden shadow-sm">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-gray-400">Saídas ({filtroMes})</span>
+                    <span className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-gray-400 font-bold">Saídas ({filtroMes})</span>
                     <span className="text-xs">📉</span>
                   </div>
-                  <span className="text-2xl lg:text-3xl font-bold font-[family-name:var(--font-josefin-sans)] text-[#E53E3E] block">
+                  <span className="text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] text-rose-700 dark:text-[#E53E3E] block">
                     R$ {totalSaidas.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <div className="mt-2 pt-2 border-t border-gray-800/80 flex justify-between text-[10px] text-gray-400">
+                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex justify-between text-[10px] text-slate-600 dark:text-gray-400 font-medium">
                     <span>{transacoesPagas.filter(t => t.tipo === "SAIDA").length} lançamentos pagos</span>
-                    <span className="text-red-400/80">Despesas operacionais</span>
+                    <span className="text-rose-700 dark:text-red-400/80 font-medium">Despesas operacionais</span>
                   </div>
                 </div>
 
                 {/* 4. Saldo Líquido do Mês & Acumulado */}
-                <div className="bg-[#1A1D29] border border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden border-l-4 border-l-[#E2B042]">
+                <div className="bg-white dark:bg-[#1A1D29] border border-gray-200 dark:border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden border-l-4 border-l-[#E2B042] shadow-sm">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-gray-400">Resultado do Mês</span>
+                    <span className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-gray-400 font-bold">Resultado do Mês</span>
                     <span className="text-xs">⚖️</span>
                   </div>
-                  <span className={`text-2xl lg:text-3xl font-bold font-[family-name:var(--font-josefin-sans)] block ${saldoLiquido >= 0 ? 'text-[#E2B042]' : 'text-red-400'}`}>
+                  <span className={`text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] block ${saldoLiquido >= 0 ? 'text-amber-800 dark:text-[#E2B042]' : 'text-rose-700 dark:text-red-400'}`}>
                     R$ {saldoLiquido.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <div className="mt-2 pt-2 border-t border-gray-800/80 flex justify-between text-[10px] text-gray-400">
+                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex justify-between text-[10px] text-slate-600 dark:text-gray-400 font-medium">
                     <span>Acumulado Histórico:</span>
-                    <span className="text-white font-mono font-semibold">
+                    <span className="text-slate-900 dark:text-white font-mono font-extrabold">
                       R$ {saldoSistemaAcumulado.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
-
               </div>
 
               {/* Visual Analytics & Executive Charts Section */}
@@ -3494,34 +4243,34 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     <span className="text-[10px] text-gray-500 font-mono">Exercício {filtroMes}</span>
                   </div>
 
-                  <div className="space-y-2 text-xs divide-y divide-gray-800/60 font-mono">
-                    <div className="flex justify-between py-1.5 text-gray-300">
+                  <div className="space-y-2 text-xs divide-y divide-gray-200 dark:divide-gray-800/60 font-mono">
+                    <div className="flex justify-between py-1.5 text-slate-700 dark:text-gray-300 font-medium">
                       <span className="font-sans">(+) Cotas Condominiais</span>
-                      <span className="text-green-400 font-semibold">+ R$ {totalCotas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                      <span className="text-emerald-700 dark:text-green-400 font-bold">+ R$ {totalCotas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                     </div>
-                    <div className="flex justify-between py-1.5 text-gray-300">
+                    <div className="flex justify-between py-1.5 text-slate-700 dark:text-gray-300 font-medium">
                       <span className="font-sans">(+) Retenção Adsense 30%</span>
-                      <span className="text-green-400 font-semibold">+ R$ {totalAdsense.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                      <span className="text-emerald-700 dark:text-green-400 font-bold">+ R$ {totalAdsense.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                     </div>
-                    <div className="flex justify-between py-1.5 bg-[#111622] px-2 rounded font-bold text-white">
+                    <div className="flex justify-between py-1.5 bg-slate-100 dark:bg-[#111622] px-2 rounded font-bold text-slate-900 dark:text-white">
                       <span className="font-sans">(=) Receita Operacional Bruta</span>
-                      <span className="text-green-400">R$ {totalEntradas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                      <span className="text-emerald-700 dark:text-green-400 font-bold">R$ {totalEntradas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                     </div>
-                    <div className="flex justify-between py-1.5 text-gray-300">
+                    <div className="flex justify-between py-1.5 text-slate-700 dark:text-gray-300 font-medium">
                       <span className="font-sans">(-) Custos & Despesas Operacionais</span>
-                      <span className="text-red-400 font-semibold">- R$ {totalSaidas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                      <span className="text-rose-700 dark:text-red-400 font-bold">- R$ {totalSaidas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                     </div>
-                    <div className="flex justify-between py-2 bg-gradient-to-r from-amber-950/30 to-[#1A1D29] px-2 rounded border border-[#E2B042]/30 font-bold">
-                      <span className="font-sans text-[#E2B042]">(=) Resultado Líquido do Mês</span>
-                      <span className={saldoLiquido >= 0 ? "text-[#E2B042]" : "text-red-400"}>
+                    <div className="flex justify-between py-2.5 bg-amber-50 dark:bg-gradient-to-r dark:from-amber-950/30 dark:to-[#1A1D29] px-3 rounded-lg border border-amber-300 dark:border-[#E2B042]/30 font-bold shadow-sm">
+                      <span className="font-sans text-amber-950 dark:text-[#E2B042] font-extrabold text-xs">(=) Resultado Líquido do Mês</span>
+                      <span className={saldoLiquido >= 0 ? "text-amber-950 dark:text-[#E2B042] font-black" : "text-rose-700 dark:text-red-400 font-black"}>
                         R$ {saldoLiquido.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                       </span>
                     </div>
                   </div>
 
-                  <div className="pt-2 text-[10px] text-gray-500 flex justify-between items-center">
+                  <div className="pt-2 text-[10px] text-slate-600 dark:text-gray-500 font-medium flex justify-between items-center">
                     <span>Margem Operacional Líquida:</span>
-                    <span className={`font-bold font-mono ${saldoLiquido >= 0 ? 'text-[#E2B042]' : 'text-red-400'}`}>
+                    <span className={`font-bold font-mono ${saldoLiquido >= 0 ? 'text-amber-800 dark:text-[#E2B042]' : 'text-rose-700 dark:text-red-400'}`}>
                       {totalEntradas > 0 ? ((saldoLiquido / totalEntradas) * 100).toFixed(1) : "0.0"}%
                     </span>
                   </div>
@@ -3531,18 +4280,18 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
               {/* Movimentações Pendentes de Aprovação (Asaas / Caixa) */}
               {transacoesPendentes.length > 0 && (
-                <div className="bg-[#1A1D29] border border-amber-800/40 p-6 rounded-xl space-y-4 bg-gradient-to-r from-[#1A1D29] via-[#241F1A] to-[#1A1D29]">
+                <div className="bg-amber-50/80 dark:bg-[#1A1D29] border border-amber-300 dark:border-amber-800/40 p-6 rounded-xl space-y-4 dark:bg-gradient-to-r dark:from-[#1A1D29] dark:via-[#241F1A] dark:to-[#1A1D29] shadow-sm">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="relative flex h-3 w-3">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-600"></span>
                       </span>
-                      <h3 className="text-sm font-semibold tracking-wider uppercase text-amber-400 font-[family-name:var(--font-josefin-sans)]">
+                      <h3 className="text-sm font-bold tracking-wider uppercase text-amber-900 dark:text-amber-400 font-[family-name:var(--font-josefin-sans)]">
                         Movimentações Asaas Pendentes de Aprovação ({transacoesPendentes.length})
                       </h3>
                     </div>
-                    <span className="text-[10px] text-amber-300/80 bg-amber-950/40 border border-amber-800/40 px-2.5 py-1 rounded-full font-medium">
+                    <span className="text-[10px] text-amber-900 dark:text-amber-300/80 bg-amber-100 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/40 px-2.5 py-1 rounded-full font-bold">
                       Ação Manual Requerida
                     </span>
                   </div>
@@ -3550,34 +4299,34 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="border-b border-gray-800 text-gray-400 font-bold">
-                          <th className="pb-2 font-semibold">Origem</th>
-                          <th className="pb-2 font-semibold">Data</th>
-                          <th className="pb-2 font-semibold">Descrição</th>
-                          <th className="pb-2 font-semibold">Categoria</th>
-                          <th className="pb-2 font-semibold text-right">Valor</th>
-                          <th className="pb-2 font-semibold text-center">Ações</th>
+                        <tr className="border-b border-amber-200 dark:border-gray-800 text-slate-700 dark:text-gray-400 font-bold">
+                          <th className="pb-2 font-bold">Origem</th>
+                          <th className="pb-2 font-bold">Data</th>
+                          <th className="pb-2 font-bold">Descrição</th>
+                          <th className="pb-2 font-bold">Categoria</th>
+                          <th className="pb-2 font-bold text-right">Valor</th>
+                          <th className="pb-2 font-bold text-center">Ações</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-800/50">
+                      <tbody className="divide-y divide-amber-200/60 dark:divide-gray-800/50">
                         {transacoesPendentes.map((t) => (
-                          <tr key={t.id} className="hover:bg-[#111622]/50 transition-colors">
+                          <tr key={t.id} className="hover:bg-amber-100/50 dark:hover:bg-[#111622]/50 transition-colors">
                             <td className="py-3 font-mono text-[10px]">
-                              <span className="px-2 py-0.5 rounded bg-blue-950/40 text-blue-300 border border-blue-800/40 font-bold uppercase">
+                              <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 border border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/40 font-bold uppercase">
                                 {t.origem || "ASAAS"}
                               </span>
                             </td>
-                            <td className="py-3 font-mono text-[10px] text-gray-400">
+                            <td className="py-3 font-mono text-[10px] text-slate-600 dark:text-gray-400 font-medium">
                               {new Date(t.data_transacao).toLocaleDateString("pt-BR", { timeZone: "UTC" })}
                             </td>
-                            <td className="py-3 font-medium text-white max-w-[220px] truncate" title={t.descricao}>
+                            <td className="py-3 font-medium text-slate-900 dark:text-white max-w-[220px] truncate" title={t.descricao}>
                               {t.descricao}
                             </td>
                             <td className="py-3">
                               <select
                                 value={t.categoria}
                                 onChange={(e) => handleUpdateTransactionCategory(t.id, e.target.value)}
-                                className="text-[10px] bg-[#111622] text-purple-300 border border-purple-800/40 px-2 py-1 rounded font-medium focus:outline-none focus:border-purple-600 cursor-pointer max-w-[140px] truncate"
+                                className="text-[10px] bg-white text-purple-900 border border-purple-300 dark:bg-[#111622] dark:text-purple-300 dark:border-purple-800/40 px-2 py-1 rounded font-medium focus:outline-none focus:border-purple-600 cursor-pointer max-w-[140px] truncate"
                               >
                                 <option value="Cota Condominial">Cota Condominial</option>
                                 <option value="Retenção 30% Adsense">Retenção 30% Adsense</option>
@@ -3593,19 +4342,19 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                 ))}
                               </select>
                             </td>
-                            <td className={`py-3 text-right font-bold font-mono ${t.tipo === "ENTRADA" ? "text-green-400" : "text-red-400"}`}>
+                            <td className={`py-3 text-right font-bold font-mono ${t.tipo === "ENTRADA" ? "text-emerald-700 dark:text-green-400" : "text-rose-700 dark:text-red-400"}`}>
                               {t.tipo === "ENTRADA" ? "+ " : "- "}R$ {t.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
                             <td className="py-3 text-center space-x-2">
                               <button
                                 onClick={() => handleAprovarTransaction(t.id, t.categoria)}
-                                className="px-2.5 py-1 bg-green-600 hover:bg-green-500 text-black text-[10px] font-bold rounded uppercase transition-colors cursor-pointer"
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded uppercase transition-colors cursor-pointer shadow-sm"
                               >
                                 ✅ Aprovar
                               </button>
                               <button
                                 onClick={() => handleRejeitarTransaction(t.id)}
-                                className="px-2.5 py-1 bg-red-950/50 hover:bg-red-900/60 text-red-300 border border-red-800/40 text-[10px] font-bold rounded uppercase transition-colors cursor-pointer"
+                                className="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 dark:bg-red-950/50 dark:hover:bg-red-900/60 dark:text-red-300 dark:border-red-800/40 text-[10px] font-bold rounded uppercase transition-colors cursor-pointer"
                               >
                                 ❌ Rejeitar
                               </button>
@@ -3635,8 +4384,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                           onClick={() => { setNovaTransacaoTipo("ENTRADA"); setNovaTransacaoCategoria("Cota Condominial"); }}
                           className={`py-2 rounded-lg text-xs font-bold transition-all border cursor-pointer ${
                             novaTransacaoTipo === "ENTRADA"
-                              ? "bg-green-950/40 text-green-400 border-green-800"
-                              : "bg-[#111622] text-gray-400 border-gray-850 hover:bg-[#161B29]"
+                              ? "bg-emerald-600 text-white border-emerald-600 shadow-sm font-extrabold"
+                              : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-[#111622] dark:text-gray-400 dark:border-gray-850 dark:hover:bg-[#161B29]"
                           }`}
                         >
                           🟢 Entrada (Receita)
@@ -3646,8 +4395,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                           onClick={() => { setNovaTransacaoTipo("SAIDA"); setNovaTransacaoCategoria("Tráfego Pago"); }}
                           className={`py-2 rounded-lg text-xs font-bold transition-all border cursor-pointer ${
                             novaTransacaoTipo === "SAIDA"
-                              ? "bg-red-950/40 text-red-400 border-red-800"
-                              : "bg-[#111622] text-gray-400 border-gray-850 hover:bg-[#161B29]"
+                              ? "bg-rose-600 text-white border-rose-600 shadow-sm font-extrabold"
+                              : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-[#111622] dark:text-gray-400 dark:border-gray-850 dark:hover:bg-[#161B29]"
                           }`}
                         >
                           🔴 Saída (Despesa)
@@ -3656,20 +4405,20 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     </div>
 
                     <div>
-                      <label className="block text-[10px] uppercase text-gray-400 mb-1">Descrição</label>
+                      <label className="block text-[10px] uppercase text-slate-700 dark:text-gray-400 mb-1 font-bold">Descrição</label>
                       <input
                         type="text"
                         required
                         value={novaTransacaoDescricao}
                         onChange={(e) => setNovaTransacaoDescricao(e.target.value)}
                         placeholder="Ex: Assinatura ChatGPT, Anúncio Facebook Ads"
-                        className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2 text-xs text-white focus:border-[#E2B042] focus:outline-none"
+                        className="w-full bg-white dark:bg-[#111622] border border-gray-300 dark:border-gray-800 rounded-lg p-2 text-xs text-slate-900 dark:text-white focus:border-[#E2B042] focus:outline-none"
                       />
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[10px] uppercase text-gray-400 mb-1">Valor (R$)</label>
+                        <label className="block text-[10px] uppercase text-slate-700 dark:text-gray-400 mb-1 font-bold">Valor (R$)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -3677,24 +4426,24 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                           value={novaTransacaoValor}
                           onChange={(e) => setNovaTransacaoValor(e.target.value)}
                           placeholder="0,00"
-                          className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2 text-xs text-white focus:border-[#E2B042] focus:outline-none"
+                          className="w-full bg-white dark:bg-[#111622] border border-gray-300 dark:border-gray-800 rounded-lg p-2 text-xs text-slate-900 dark:text-white focus:border-[#E2B042] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] uppercase text-gray-400 mb-1">Data</label>
+                        <label className="block text-[10px] uppercase text-slate-700 dark:text-gray-400 mb-1 font-bold">Data</label>
                         <input
                           type="date"
                           required
                           value={novaTransacaoData}
                           onChange={(e) => setNovaTransacaoData(e.target.value)}
-                          className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2 text-xs text-white focus:border-[#E2B042] focus:outline-none"
+                          className="w-full bg-white dark:bg-[#111622] border border-gray-300 dark:border-gray-800 rounded-lg p-2 text-xs text-slate-900 dark:text-white focus:border-[#E2B042] focus:outline-none"
                         />
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <div className="flex justify-between items-center mb-1">
-                          <label className="block text-[10px] uppercase text-gray-400">Categoria</label>
+                          <label className="block text-[10px] uppercase text-slate-700 dark:text-gray-400 font-bold">Categoria</label>
                           <button
                             type="button"
                             onClick={() => { setIsCategoriasModalOpen(true); fetchCategorias(); }}
@@ -3706,7 +4455,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                         <select
                           value={novaTransacaoCategoria}
                           onChange={(e) => setNovaTransacaoCategoria(e.target.value)}
-                          className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2 text-xs text-white focus:border-[#E2B042] focus:outline-none"
+                          className="w-full bg-white dark:bg-[#111622] border border-gray-300 dark:border-gray-800 rounded-lg p-2 text-xs text-slate-900 dark:text-white focus:border-[#E2B042] focus:outline-none"
                         >
                           {categorias.length > 0 ? (
                             categorias
@@ -3734,11 +4483,11 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[10px] uppercase text-gray-400 mb-1">Status</label>
+                        <label className="block text-[10px] uppercase text-slate-700 dark:text-gray-400 mb-1 font-bold">Status</label>
                         <select
                           value={novaTransacaoStatus}
                           onChange={(e) => setNovaTransacaoStatus(e.target.value as any)}
-                          className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2 text-xs text-white focus:border-[#E2B042] focus:outline-none"
+                          className="w-full bg-white dark:bg-[#111622] border border-gray-300 dark:border-gray-800 rounded-lg p-2 text-xs text-slate-900 dark:text-white focus:border-[#E2B042] focus:outline-none"
                         >
                           <option value="PAGO">Pago / Liquidado</option>
                           <option value="PENDENTE">Pendente</option>
@@ -3759,10 +4508,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 {/* Transactions List */}
                 <div className="lg:col-span-2 bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-4">
                   <div className="flex justify-between items-center">
-                    <h3 className="text-sm font-semibold tracking-wider uppercase text-gray-400">
+                    <h3 className="text-sm font-bold tracking-wider uppercase text-slate-900 dark:text-gray-400">
                       Histórico de Lançamentos ({filtroMes})
                     </h3>
-                    <span className="text-[10px] text-gray-500 font-mono">{transacoes.length} transação(ões) no período</span>
+                    <span className="text-[10px] text-slate-600 dark:text-gray-500 font-mono font-medium">{transacoes.length} transação(ões) no período</span>
                   </div>
 
                   {financeiroLoading ? (
@@ -3770,36 +4519,36 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                       Buscando movimentações no cosmos...
                     </div>
                   ) : transacoes.length === 0 ? (
-                    <div className="text-center py-10 bg-[#111622] rounded-xl border border-gray-850 text-gray-500 text-xs italic">
+                    <div className="text-center py-10 bg-slate-50 dark:bg-[#111622] rounded-xl border border-slate-200 dark:border-gray-850 text-gray-500 text-xs italic">
                       Nenhuma transação lançada para este mês de referência.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="border-b border-gray-800 text-gray-400 font-bold">
-                            <th className="pb-2 font-semibold">Data</th>
-                            <th className="pb-2 font-semibold">Descrição</th>
-                            <th className="pb-2 font-semibold">Categoria</th>
-                            <th className="pb-2 font-semibold text-right">Valor</th>
-                            <th className="pb-2 font-semibold text-center">Status</th>
-                            <th className="pb-2 font-semibold text-center">Ações</th>
+                          <tr className="border-b border-gray-200 dark:border-gray-800 text-slate-700 dark:text-gray-400 font-bold">
+                            <th className="pb-2 font-bold">Data</th>
+                            <th className="pb-2 font-bold">Descrição</th>
+                            <th className="pb-2 font-bold">Categoria</th>
+                            <th className="pb-2 font-bold text-right">Valor</th>
+                            <th className="pb-2 font-bold text-center">Status</th>
+                            <th className="pb-2 font-bold text-center">Ações</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-800/50">
+                        <tbody className="divide-y divide-gray-200 dark:divide-gray-800/50">
                           {transacoesExibidas.map((t) => (
-                            <tr key={t.id} className="hover:bg-[#111622]/30 transition-colors">
-                              <td className="py-3 font-mono text-[10px] text-gray-400">
+                            <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-[#111622]/30 transition-colors">
+                              <td className="py-3 font-mono text-[10px] text-slate-600 dark:text-gray-400 font-medium">
                                 {new Date(t.data_transacao).toLocaleDateString("pt-BR", { timeZone: "UTC" })}
                               </td>
-                              <td className="py-3 font-medium text-white max-w-[200px] truncate" title={t.descricao}>
+                              <td className="py-3 font-medium text-slate-900 dark:text-white max-w-[200px] truncate" title={t.descricao}>
                                 {t.descricao}
                               </td>
                               <td className="py-3">
                                 <select
                                   value={t.categoria}
                                   onChange={(e) => handleUpdateTransactionCategory(t.id, e.target.value)}
-                                  className="text-[10px] bg-[#111622] text-purple-300 border border-purple-800/40 px-2 py-1 rounded font-medium focus:outline-none focus:border-purple-600 cursor-pointer max-w-[140px] truncate"
+                                  className="text-[10px] bg-white text-purple-900 border border-purple-300 dark:bg-[#111622] dark:text-purple-300 dark:border-purple-800/40 px-2 py-1 rounded font-medium focus:outline-none focus:border-purple-600 cursor-pointer max-w-[140px] truncate"
                                 >
                                   <option value="Cota Condominial">Cota Condominial</option>
                                   <option value="Retenção 30% Adsense">Retenção 30% Adsense</option>
@@ -3818,7 +4567,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                   )}
                                 </select>
                               </td>
-                              <td className={`py-3 text-right font-bold font-mono ${t.tipo === "ENTRADA" ? "text-green-400" : "text-red-400"}`}>
+                              <td className={`py-3 text-right font-bold font-mono ${t.tipo === "ENTRADA" ? "text-emerald-700 dark:text-green-400" : "text-rose-700 dark:text-red-400"}`}>
                                 {t.tipo === "ENTRADA" ? "+ " : "- "}R$ {t.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </td>
                               <td className="py-3 text-center">
@@ -3826,10 +4575,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                   onClick={() => handleToggleTransactionStatus(t.id, t.status)}
                                   className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase transition-colors cursor-pointer border ${
                                     t.status === "PAGO"
-                                      ? "bg-green-950/40 text-green-400 border-green-800/40 hover:bg-green-900/40"
+                                      ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-green-950/40 dark:text-green-400 dark:border-green-800/40 hover:bg-emerald-200 dark:hover:bg-green-900/40"
                                       : t.status === "REJEITADO"
-                                      ? "bg-red-950/40 text-red-400 border-red-800/40 hover:bg-red-900/40"
-                                      : "bg-amber-950/40 text-amber-400 border-amber-800/40 hover:bg-amber-900/40"
+                                      ? "bg-rose-100 text-rose-800 border-rose-300 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800/40 hover:bg-rose-200 dark:hover:bg-red-900/40"
+                                      : "bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/40 hover:bg-amber-200 dark:hover:bg-amber-900/40"
                                   }`}
                                 >
                                   {t.status === "PAGO" ? "Pago" : t.status === "REJEITADO" ? "Rejeitado" : "Aguardando Aprovação"}
@@ -3838,7 +4587,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                               <td className="py-3 text-center">
                                 <button
                                   onClick={() => handleDeleteTransaction(t.id)}
-                                  className="text-[10px] bg-red-950/30 hover:bg-red-900/50 text-red-400 border border-red-800/30 hover:border-red-700/50 px-2 py-1 rounded transition-colors cursor-pointer"
+                                  className="text-[10px] bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-red-950/30 dark:hover:bg-red-900/50 dark:text-red-400 dark:border-red-800/30 px-2 py-1 rounded transition-colors cursor-pointer font-medium"
                                 >
                                   Excluir
                                 </button>
@@ -3852,7 +4601,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
                   {/* Controles de Paginação */}
                   {totalPaginasTransacoes > 1 && (
-                    <div className="flex flex-col sm:flex-row items-center justify-between pt-4 border-t border-gray-800 text-xs text-gray-400 gap-3">
+                    <div className="flex flex-col sm:flex-row items-center justify-between pt-4 border-t border-gray-200 dark:border-gray-800 text-xs text-slate-600 dark:text-gray-400 gap-3">
                       <span>
                         Mostrando {(paginaAtualTransacoes - 1) * ITENS_POR_PAGINA + 1} a {Math.min(paginaAtualTransacoes * ITENS_POR_PAGINA, transacoes.length)} de {transacoes.length} lançamentos
                       </span>
@@ -3861,18 +4610,18 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                           type="button"
                           disabled={paginaAtualTransacoes <= 1}
                           onClick={() => setPaginaAtualTransacoes(prev => Math.max(prev - 1, 1))}
-                          className="px-3 py-1 bg-[#111622] hover:bg-[#182030] disabled:opacity-40 text-gray-300 border border-gray-800 rounded font-medium transition-colors cursor-pointer"
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 border border-slate-300 dark:bg-[#111622] dark:hover:bg-[#182030] dark:text-gray-300 dark:border-gray-800 rounded font-medium transition-colors cursor-pointer"
                         >
                           ← Anterior
                         </button>
-                        <span className="font-mono text-white px-2">
+                        <span className="font-mono text-slate-900 dark:text-white px-2 font-bold">
                           Página {paginaAtualTransacoes} de {totalPaginasTransacoes}
                         </span>
                         <button
                           type="button"
                           disabled={paginaAtualTransacoes >= totalPaginasTransacoes}
                           onClick={() => setPaginaAtualTransacoes(prev => Math.min(prev + 1, totalPaginasTransacoes))}
-                          className="px-3 py-1 bg-[#111622] hover:bg-[#182030] disabled:opacity-40 text-gray-300 border border-gray-800 rounded font-medium transition-colors cursor-pointer"
+                          className="px-3 py-1 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 border border-slate-300 dark:bg-[#111622] dark:hover:bg-[#182030] dark:text-gray-300 dark:border-gray-800 rounded font-medium transition-colors cursor-pointer"
                         >
                           Próximo →
                         </button>
@@ -4239,6 +4988,23 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                         </span>
                       </div>
                     </button>
+
+                    <button
+                      onClick={() => setCreatorSubTab("roteiros")}
+                      className={`flex-1 lg:flex-initial text-left px-4 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-3 ${
+                        creatorSubTab === "roteiros"
+                          ? "bg-[#E2B042] text-black shadow-[0_4px_12px_rgba(226,176,66,0.2)]"
+                          : "bg-[#1A1D29] text-gray-400 hover:text-white border border-gray-800/60 hover:border-gray-700"
+                      }`}
+                    >
+                      <span className="text-xl shrink-0">💡</span>
+                      <div className="flex flex-col min-w-0">
+                        <span className="leading-snug font-bold">Laboratório</span>
+                        <span className={`text-[10px] font-medium tracking-normal ${creatorSubTab === "roteiros" ? "text-black/75" : "text-gray-500"}`}>
+                          Pautas & Roteiros IA
+                        </span>
+                      </div>
+                    </button>
                   </div>
 
                   {/* ÁREA PRINCIPAL DA SEÇÃO ATIVA */}
@@ -4248,29 +5014,29 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                       <div className="space-y-6">
                         
                         {/* Banner / Card de Acesso & Lembrete da Academia Cosmo */}
-                        <div className="bg-gradient-to-r from-[#1A1D29] via-[#1c2236] to-[#161d30] border border-[#E2B042]/30 p-5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-[0_4px_20px_rgba(0,0,0,0.2)]">
+                        <div className="bg-white dark:bg-gradient-to-r dark:from-[#1A1D29] dark:via-[#1c2236] dark:to-[#161d30] border border-amber-300 dark:border-[#E2B042]/30 p-5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm dark:shadow-[0_4px_20px_rgba(0,0,0,0.2)]">
                           <div className="flex items-center gap-3.5">
-                            <div className="w-12 h-12 rounded-xl bg-[#E2B042]/10 border border-[#E2B042]/30 flex items-center justify-center text-2xl shrink-0">
+                            <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-[#E2B042]/10 border border-amber-300 dark:border-[#E2B042]/30 flex items-center justify-center text-2xl shrink-0">
                               🎓
                             </div>
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-[#E2B042] bg-[#E2B042]/10 px-2 py-0.5 rounded border border-[#E2B042]/20">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900 dark:text-[#E2B042] bg-amber-100 dark:bg-[#E2B042]/10 px-2 py-0.5 rounded border border-amber-300 dark:border-[#E2B042]/20">
                                   Treinamentos Oficiais
                                 </span>
-                                <span className="text-[11px] text-gray-400 font-mono">4 Módulos Práticos</span>
+                                <span className="text-[11px] text-slate-600 dark:text-gray-400 font-mono font-medium">4 Módulos Práticos</span>
                               </div>
-                              <h4 className="text-sm font-bold text-white mt-0.5">
+                              <h4 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
                                 Academia Cosmo Alma TV
                               </h4>
-                              <p className="text-xs text-gray-400 mt-0.5">
+                              <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5 leading-relaxed">
                                 Masterclasses de roteiro magnético, retenção de 15 segundos, templates no Canva, vinhetas 4K e normas da egrégora.
                               </p>
                             </div>
                           </div>
                           <button
                             onClick={() => router.push('/treinamentos')}
-                            className="px-4 py-2.5 bg-[#E2B042] hover:bg-[#D69E2E] text-black font-extrabold text-xs rounded-lg uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shrink-0 shadow-[0_0_15px_rgba(226,176,66,0.25)]"
+                            className="px-4 py-2.5 bg-gradient-to-r from-[#E2B042] to-[#F6E05E] hover:from-[#D69E2E] hover:to-[#ECC94B] text-slate-950 font-extrabold text-xs rounded-lg uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 shrink-0 shadow-md"
                           >
                             <span>🚀 Acessar Academia</span>
                             <span>→</span>
@@ -4278,19 +5044,19 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                         </div>
 
                         {/* Status banner e Adimplência */}
-                        <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow relative overflow-hidden">
+                        <div className="bg-white dark:bg-[#1A1D29] border border-slate-200 dark:border-gray-800 p-6 rounded-xl shadow-sm mystic-glow relative overflow-hidden">
                           <div className="flex justify-between items-start">
                             <div>
-                              <h3 className="text-2xl font-bold font-[family-name:var(--font-josefin-sans)] text-[#E2B042]">
+                              <h3 className="text-2xl font-bold font-[family-name:var(--font-josefin-sans)] text-amber-800 dark:text-[#E2B042]">
                                 {current.nome_comercial}
                               </h3>
-                              <p className="text-xs text-gray-400 font-mono mt-1 flex items-center gap-3">
+                              <p className="text-xs text-slate-600 dark:text-gray-400 font-mono mt-1 flex items-center gap-3">
                                 <span>ID Playlist: {current.youtube_channel_id}</span>
                                 <a
                                   href={`${API_BASE_URL}/api/condominos/${current.id}/contrato`}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="text-[10px] text-[#E2B042] hover:underline flex items-center gap-1 cursor-pointer"
+                                  className="text-[10px] text-amber-800 dark:text-[#E2B042] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
                                 >
                                   📄 Contrato
                                 </a>
@@ -4299,31 +5065,31 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                             <div>
                               <span className={`px-3 py-1 border rounded-full text-xs font-bold uppercase tracking-wider ${
                                 isEligible
-                                  ? "border-[#38A169] text-[#38A169] bg-green-950/20"
-                                  : "border-red-500 text-red-500 bg-red-950/20"
+                                  ? "border-emerald-500 text-emerald-700 dark:text-[#38A169] bg-emerald-50 dark:bg-green-950/20"
+                                  : "border-red-500 text-red-700 dark:text-red-500 bg-red-50 dark:bg-red-950/20"
                               }`}>
-                                {current.status_operacional.replace("_", " ")}
+                                {current.status_operacional.replace(/_/g, " ")}
                               </span>
                             </div>
                           </div>
 
                           {/* Status Warnings */}
                           {isSuspended && (
-                            <div className="mt-6 p-4 bg-red-950/40 border border-red-500/30 rounded-lg text-xs text-red-200">
+                            <div className="mt-6 p-4 bg-rose-50 border border-rose-300 text-rose-900 dark:bg-red-950/40 dark:border-red-500/30 dark:text-red-200 rounded-lg text-xs font-medium">
                               <strong>⚠️ Trava de Inadimplência Asaas Ativada (Cláusula 11ª):</strong> 
                               Sua assinatura de R$ 100,00 está atrasada há mais de 10 dias. Todos os repasses de AdSense e novas postagens estão congelados até a regularização do débito.
                             </div>
                           )}
 
                           {isBlockedAssiduidade && (
-                            <div className="mt-6 p-4 bg-orange-950/40 border border-orange-500/30 rounded-lg text-xs text-orange-200">
+                            <div className="mt-6 p-4 bg-amber-50 border border-amber-300 text-amber-900 dark:bg-orange-950/40 dark:border-orange-500/30 dark:text-orange-200 rounded-lg text-xs font-medium">
                               <strong>⚠️ Trava de Inassiduidade YouTube Ativada (Cláusula 10ª):</strong>
                               Você não publicou vídeos na semana correspondente. Você foi suspenso do rateio do Fundo de Partilha (70%) do mês corrente. Retome as postagens para voltar a participar dos próximos fechamentos.
                             </div>
                           )}
 
                           {isEligible && (
-                            <div className="mt-6 p-4 bg-green-950/40 border border-green-500/30 rounded-lg text-xs text-green-200">
+                            <div className="mt-6 p-4 bg-emerald-50 border border-emerald-300 text-emerald-900 dark:bg-green-950/40 dark:border-green-500/30 dark:text-green-200 rounded-lg text-xs font-medium">
                               <strong>✨ Egrégora Ativa e Alinhada:</strong>
                               Seu canal está em adimplência financeira e cumprindo a cota algorítmica de posts semanais. Você está elegível para o rateio do Fundo de Partilha.
                             </div>
@@ -4333,72 +5099,72 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                           
                           {/* Termômetro de Assiduidade Semanal */}
-                          <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-4">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                          <div className="bg-white dark:bg-[#1A1D29] border border-slate-200 dark:border-gray-800 p-6 rounded-xl space-y-4 shadow-sm">
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-gray-400">
                               Termômetro de Assiduidade Semanal
                             </h4>
                             <div className="flex items-center gap-3">
-                              <div className="flex-1 bg-[#111622] h-3.5 rounded-full overflow-hidden border border-gray-800">
+                              <div className="flex-1 bg-slate-100 dark:bg-[#111622] h-3.5 rounded-full overflow-hidden border border-slate-200 dark:border-gray-800">
                                 <div
-                                  className="bg-gradient-to-r from-yellow-500 to-[#E2B042] h-full rounded-full transition-all duration-500"
+                                  className="bg-gradient-to-r from-amber-500 to-[#E2B042] h-full rounded-full transition-all duration-500"
                                   style={{ width: `${Math.min((current.videos_entregues_esta_semana / 3) * 100, 100)}%` }}
                                 ></div>
                               </div>
-                              <span className="font-mono text-xs font-semibold text-white">
+                              <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
                                 {current.videos_entregues_esta_semana}/3 vídeos
                               </span>
                             </div>
-                            <p className="text-[10px] text-gray-400 leading-relaxed">
-                              Meta semanal exigida pelo algoritmo: <strong>mínimo de 1 vídeo</strong> e máximo de 3.
+                            <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-relaxed font-medium">
+                              Meta semanal exigida pelo algoritmo: <strong className="text-slate-900 dark:text-white">mínimo de 1 vídeo</strong> e máximo de 3.
                             </p>
                             
-                            <div className="bg-[#111622] p-3 rounded-lg border border-gray-800 text-[10px] space-y-1.5 font-mono">
+                            <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-800 text-[10px] space-y-1.5 font-mono text-slate-800 dark:text-slate-200">
                               <div className="flex justify-between">
-                                <span>V1: {current.videos_entregues_esta_semana >= 1 ? "✅ Publicado" : "❌ Pendente"}</span>
-                                <span className="text-gray-500">Semana Corrente</span>
+                                <span className="font-semibold">V1: {current.videos_entregues_esta_semana >= 1 ? "✅ Publicado" : "❌ Pendente"}</span>
+                                <span className="text-slate-500 dark:text-gray-500">Semana Corrente</span>
                               </div>
                               <div className="flex justify-between">
-                                <span>V2: {current.videos_entregues_esta_semana >= 2 ? "✅ Publicado" : "⚪ Opcional"}</span>
-                                <span className="text-gray-500">Impulsionamento</span>
+                                <span className="font-semibold">V2: {current.videos_entregues_esta_semana >= 2 ? "✅ Publicado" : "⚪ Opcional"}</span>
+                                <span className="text-slate-500 dark:text-gray-500">Impulsionamento</span>
                               </div>
                               <div className="flex justify-between">
-                                <span>V3: {current.videos_entregues_esta_semana >= 3 ? "✅ Publicado" : "⚪ Opcional"}</span>
-                                <span className="text-gray-500">Grade Cheia</span>
+                                <span className="font-semibold">V3: {current.videos_entregues_esta_semana >= 3 ? "✅ Publicado" : "⚪ Opcional"}</span>
+                                <span className="text-slate-500 dark:text-gray-500">Grade Cheia</span>
                               </div>
                             </div>
                           </div>
 
                           {/* Cota Mensal Asaas */}
-                          <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-4">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                          <div className="bg-white dark:bg-[#1A1D29] border border-slate-200 dark:border-gray-800 p-6 rounded-xl space-y-4 shadow-sm">
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-gray-400">
                               Cota Mensal Asaas
                             </h4>
 
-                            <div className="bg-[#111622] p-4 rounded-lg border border-gray-800 text-center">
-                              <span className="text-[10px] uppercase text-gray-500 block mb-1">Vencimento: Dia 10</span>
-                              <span className="text-2xl font-bold font-mono text-[#E2B042]">R$ 100,00</span>
+                            <div className="bg-slate-50 dark:bg-[#111622] p-4 rounded-lg border border-slate-200 dark:border-gray-800 text-center">
+                              <span className="text-[10px] uppercase text-slate-500 dark:text-gray-500 block mb-1 font-semibold">Vencimento: Dia 10</span>
+                              <span className="text-2xl font-bold font-mono text-amber-800 dark:text-[#E2B042]">R$ 100,00</span>
                               
                               {isEligible ? (
                                 <div className="mt-3">
-                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-green-950 text-green-400 border border-green-800">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 dark:bg-green-950 dark:text-green-400 dark:border-green-800">
                                     Adimplente (Pago)
                                   </span>
-                                  <p className="text-[9px] text-gray-500 mt-2">Cota condominial regularizada.</p>
+                                  <p className="text-[9px] text-slate-500 dark:text-gray-500 mt-2 font-medium">Cota condominial regularizada.</p>
                                 </div>
                               ) : (
                                 <div className="mt-4 space-y-3">
-                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-red-950 text-red-400 border border-red-800">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-300 dark:bg-red-950 dark:text-red-400 dark:border-red-800">
                                     Aguardando Pagamento
                                   </span>
                                   
                                   {loadingPixQr ? (
                                     <div className="flex flex-col items-center justify-center py-4">
-                                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#E2B042]"></div>
-                                      <span className="text-[10px] text-gray-400 mt-2">Buscando QR Code...</span>
+                                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-600 dark:border-[#E2B042]"></div>
+                                      <span className="text-[10px] text-slate-500 dark:text-gray-400 mt-2">Buscando QR Code...</span>
                                     </div>
                                   ) : pixQrCode?.success ? (
                                     <div className="space-y-3">
-                                      <div className="bg-white p-2 rounded-lg inline-block my-2 shadow-[0_4px_12px_rgba(255,255,255,0.05)]">
+                                      <div className="bg-white p-2 rounded-lg inline-block my-2 shadow-[0_4px_12px_rgba(0,0,0,0.08)] border border-slate-200">
                                         <img 
                                           src={`data:image/png;base64,${pixQrCode.encodedImage}`} 
                                           alt="Pix QR Code" 
@@ -4412,7 +5178,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                             navigator.clipboard.writeText(pixQrCode.payload);
                                             alert("Código Pix Copia e Cola copiado!");
                                           }}
-                                          className="w-full py-1.5 px-3 bg-[#E2B042]/10 hover:bg-[#E2B042]/20 border border-[#E2B042]/30 text-[#E2B042] text-[10px] font-bold rounded transition-colors uppercase tracking-wider cursor-pointer"
+                                          className="w-full py-1.5 px-3 bg-amber-100 hover:bg-amber-200 dark:bg-[#E2B042]/10 dark:hover:bg-[#E2B042]/20 border border-amber-300 dark:border-[#E2B042]/30 text-amber-900 dark:text-[#E2B042] text-[10px] font-bold rounded transition-colors uppercase tracking-wider cursor-pointer"
                                         >
                                           📋 Copiar Copia e Cola
                                         </button>
@@ -4422,7 +5188,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                             href={pixQrCode.invoiceUrl}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="block text-center w-full py-1.5 px-3 bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] font-bold rounded transition-colors uppercase tracking-wider border border-gray-700"
+                                            className="block text-center w-full py-1.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-slate-700 dark:text-gray-300 text-[10px] font-bold rounded transition-colors uppercase tracking-wider border border-slate-300 dark:border-gray-700"
                                           >
                                             📄 Ver Fatura no Asaas
                                           </a>
@@ -4430,14 +5196,14 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                       </div>
                                     </div>
                                   ) : (
-                                    <div className="text-center py-4 text-gray-500">
+                                    <div className="text-center py-4 text-slate-500 dark:text-gray-500">
                                       <p className="text-[10px]">{pixQrCode?.detail || "Nenhum pagamento pendente encontrado."}</p>
                                       <p className="text-[8px] mt-1">Verifique seu e-mail ou o status da sua assinatura no Asaas.</p>
                                     </div>
                                   )}
 
-                                  <p className="text-[9px] text-gray-400 pt-2 border-t border-gray-800/40">
-                                    Chave PIX: <code className="text-[#E2B042]">{current.chave_pix || "Chave PIX não cadastrada"}</code>
+                                  <p className="text-[9px] text-slate-500 dark:text-gray-400 pt-2 border-t border-slate-200 dark:border-gray-800/40">
+                                    Chave PIX: <code className="text-amber-800 dark:text-[#E2B042] font-semibold">{current.chave_pix || "Chave PIX não cadastrada"}</code>
                                   </p>
                                 </div>
                               )}
@@ -4448,42 +5214,70 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
                         {/* Demonstrativo de Receitas e Divisão 70/30 */}
                         <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-6">
-                          <h4 className="text-sm font-semibold uppercase tracking-wider text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
-                            Demonstrativo de Receitas e Divisão 70/30
-                          </h4>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-sm font-semibold uppercase tracking-wider text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
+                              Demonstrativo de Receitas & Fundo de Partilha (70/30)
+                            </h4>
+                            <span className="text-[10px] text-gray-400 font-mono">
+                              AdSense + Loja Oficial (WooCommerce/Dimona)
+                            </span>
+                          </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            {/* 1. AdSense Bruto */}
                             <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
-                              <span className="text-[10px] text-gray-400 block mb-1">AdSense Bruto do Seu Canal</span>
-                              <span className="text-xl font-bold font-mono">
+                              <span className="text-[10px] text-gray-400 block mb-1">1. AdSense Bruto do Canal</span>
+                              <span className="text-lg font-bold font-mono text-white">
                                 R$ {isEligible ? (totalAdsense / (countEligible || 1)).toFixed(2) : "0,00"}
                               </span>
+                              <span className="text-[9px] text-gray-500 mt-1 block">Receita global de anúncios</span>
                             </div>
+
+                            {/* 2. Faturamento Líquido da Loja */}
                             <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
-                              <span className="text-[10px] text-gray-400 block mb-1">Sua Cota do Fundo (70%)</span>
-                              <span className="text-xl font-bold font-mono text-purple-400">
-                                R$ {isEligible ? valuePerEligible.toFixed(2) : "0,00"}
+                              <span className="text-[10px] text-gray-400 block mb-1">2. Faturamento Líquido Loja</span>
+                              <span className="text-lg font-bold font-mono text-emerald-400">
+                                R$ {isEligible ? ((latestFechamento?.receita_liquida_loja ?? 0) / (countEligible || 1)).toFixed(2) : "0,00"}
                               </span>
+                              <span className="text-[9px] text-gray-500 mt-1 block">Pós-Dimona, gateway e cota adm 30%</span>
                             </div>
+
+                            {/* 3. Sua Cota do Fundo (70%) */}
                             <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
-                              <span className="text-[10px] text-gray-400 block mb-1">Sua Taxa Condominial</span>
-                              <span className="text-xl font-bold font-mono text-yellow-400">R$ 100,00</span>
+                              <span className="text-[10px] text-gray-400 block mb-1">3. Sua Cota do Fundo (70%)</span>
+                              <span className="text-lg font-bold font-mono text-purple-400">
+                                R$ {isEligible ? (valuePerEligible + ((latestFechamento?.receita_liquida_loja ?? 0) * 0.70 / (countEligible || 1))).toFixed(2) : "0,00"}
+                              </span>
+                              <span className="text-[9px] text-purple-400/80 mt-1 block">Participação no rateio mútuo</span>
+                            </div>
+
+                            {/* 4. Sua Taxa Mensal */}
+                            <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
+                              <span className="text-[10px] text-gray-400 block mb-1">4. Taxa Condominial Mensal</span>
+                              <span className="text-lg font-bold font-mono text-yellow-400">R$ 100,00</span>
+                              <span className="text-[9px] text-yellow-500/80 mt-1 block">Vencimento dia 10 (Asaas)</span>
                             </div>
                           </div>
      
                           <div className="border-t border-gray-800 pt-4 text-xs space-y-2 text-gray-400">
                             <div className="flex justify-between">
-                              <span>Receita Bruta Total Gerada pelo Canal:</span>
+                              <span>Receita Bruta Total AdSense do Canal:</span>
                               <span className="font-mono text-white">R$ {isEligible ? (totalAdsense / (countEligible || 1)).toFixed(2) : "0,00"}</span>
                             </div>
                             <div className="flex justify-between">
-                              <span>Desconto Retenção Operacional Adm (30%):</span>
+                              <span>Faturamento Líquido da Loja Oficial (WooCommerce + Dimona):</span>
+                              <span className="font-mono text-emerald-400">
+                                + R$ {isEligible ? ((latestFechamento?.receita_liquida_loja ?? 0) / (countEligible || 1)).toFixed(2) : "0,00"}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Desconto Retenção Operacional Adm AdSense (30%):</span>
                               <span className="font-mono text-red-400">- R$ {isEligible ? ((totalAdsense / (countEligible || 1)) * 0.3).toFixed(2) : "0,00"}</span>
                             </div>
                             <div className="flex justify-between font-semibold text-white border-t border-gray-800/50 pt-2">
-                              <span>Repasse Proporcional Estimado:</span>
+                              <span>Repasse Proporcional Estimado ao Criador:</span>
                               <span className="font-mono text-green-400">
-                                R$ {isEligible ? valuePerEligible.toFixed(2) : "0,00"}
+                                R$ {isEligible ? (valuePerEligible + ((latestFechamento?.receita_liquida_loja ?? 0) * 0.70 / (countEligible || 1))).toFixed(2) : "0,00"}
                               </span>
                             </div>
                           </div>
@@ -4572,8 +5366,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
                               {/* Vídeo em Destaque da Playlist (se houver) */}
                               {performanceData.playlist?.topVideo && (
-                                <div className="bg-gradient-to-r from-[#111622] to-[#161a2b] p-4 rounded-xl border border-gray-800/80 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                                  <div className="relative w-full sm:w-36 aspect-video rounded-lg overflow-hidden bg-gray-900 border border-gray-800 flex-shrink-0">
+                                <div className="bg-slate-50 dark:bg-gradient-to-r dark:from-[#111622] dark:to-[#161a2b] p-4 rounded-xl border border-slate-200 dark:border-gray-800/80 flex flex-col sm:flex-row items-start sm:items-center gap-4 shadow-xs">
+                                  <div className="relative w-full sm:w-36 aspect-video rounded-lg overflow-hidden bg-gray-900 border border-slate-200 dark:border-gray-800 flex-shrink-0">
                                     <img
                                       src={performanceData.playlist.topVideo.thumbnailUrl}
                                       alt={performanceData.playlist.topVideo.title}
@@ -4584,17 +5378,17 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                     </div>
                                   </div>
                                   <div className="flex-1 min-w-0">
-                                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#E2B042] mb-0.5">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] mb-0.5">
                                       Episódio Mais Assistido da sua Playlist
                                     </div>
-                                    <h5 className="text-xs sm:text-sm font-semibold text-white truncate mb-1.5">
+                                    <h5 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate mb-1.5">
                                       {performanceData.playlist.topVideo.title}
                                     </h5>
-                                    <div className="flex items-center gap-4 text-[11px] text-gray-400">
-                                      <span className="text-white font-mono font-bold">
+                                    <div className="flex items-center gap-4 text-[11px] text-slate-600 dark:text-gray-400">
+                                      <span className="text-slate-900 dark:text-white font-mono font-bold">
                                         👁️ {(performanceData.playlist.topVideo.viewCount || 0).toLocaleString('pt-BR')} visualizações
                                       </span>
-                                      <span className="text-gray-400">
+                                      <span className="text-slate-600 dark:text-gray-400">
                                         👍 {performanceData.playlist.topVideo.likeCount || 0} curtidas
                                       </span>
                                       {performanceData.playlist.topVideo.id && (
@@ -4602,7 +5396,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                           href={`https://www.youtube.com/watch?v=${performanceData.playlist.topVideo.id}`}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="text-[#E2B042] hover:underline ml-auto"
+                                          className="text-amber-800 dark:text-[#E2B042] font-bold hover:underline ml-auto"
                                         >
                                           Assistir ↗
                                         </a>
@@ -4614,24 +5408,24 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                             </div>
 
                             {/* Insights de Roteiro & Conteúdo para Criadores */}
-                            <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-6">
-                              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-gray-800 pb-4">
+                            <div className="bg-white dark:bg-[#1A1D29] border border-slate-200 dark:border-gray-800 p-6 rounded-xl space-y-6 shadow-sm">
+                              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200 dark:border-gray-800 pb-4">
                                 <div>
-                                  <h4 className="text-sm font-semibold uppercase tracking-wider text-[#E2B042] font-[family-name:var(--font-josefin-sans)] flex items-center gap-2">
+                                  <h4 className="text-sm font-semibold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] font-[family-name:var(--font-josefin-sans)] flex items-center gap-2">
                                     <span>🎯</span> Evolução Cósmica: Diretrizes de Roteiro & Produção
                                   </h4>
-                                  <p className="text-xs text-gray-400 mt-0.5">
+                                  <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5 font-medium">
                                     Feedbacks orientados exclusivamente ao conteúdo que você roteiriza e grava para maximizar a retenção e alcance.
                                   </p>
                                 </div>
-                                <span className="px-2.5 py-1 bg-[#111622] text-[#E2B042] border border-[#E2B042]/30 rounded-lg text-[10px] font-bold uppercase tracking-wider">
+                                <span className="px-2.5 py-1 bg-amber-50 dark:bg-[#111622] text-amber-900 dark:text-[#E2B042] border border-amber-300 dark:border-[#E2B042]/30 rounded-lg text-[10px] font-bold uppercase tracking-wider">
                                   2 Pilares do Criador
                                 </span>
                               </div>
 
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 {Object.keys(performanceData.pilares).length === 0 ? (
-                                  <div className="col-span-1 md:col-span-2 text-center py-10 bg-[#111622] rounded-xl border border-gray-850 text-gray-400 text-xs italic">
+                                  <div className="col-span-1 md:col-span-2 text-center py-10 bg-slate-50 dark:bg-[#111622] rounded-xl border border-slate-200 dark:border-gray-850 text-slate-600 dark:text-gray-400 text-xs italic">
                                     Não há vídeos disponíveis para feedback.
                                   </div>
                                 ) : (
@@ -4640,41 +5434,41 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                     .map(([key, pilar]: [string, any]) => {
                                       const isRetencao = key === "retencao";
                                       return (
-                                        <div key={key} className="bg-[#111622] p-5 rounded-xl border border-gray-800 hover:border-gray-700 transition space-y-4 flex flex-col justify-between">
+                                        <div key={key} className="bg-slate-50 dark:bg-[#111622] p-5 rounded-xl border border-slate-200 dark:border-gray-800 hover:border-slate-300 dark:hover:border-gray-700 transition space-y-4 flex flex-col justify-between shadow-xs">
                                           <div className="space-y-3">
                                             <div className="flex justify-between items-start gap-2">
                                               <div className="flex items-center gap-2">
                                                 <span className="text-xl">{isRetencao ? "⏱️" : "📱"}</span>
-                                                <h5 className="text-xs uppercase text-white font-bold tracking-wider">{pilar.titulo}</h5>
+                                                <h5 className="text-xs uppercase text-slate-900 dark:text-white font-bold tracking-wider">{pilar.titulo}</h5>
                                               </div>
                                               <span className={`px-2 py-0.5 rounded text-[9px] font-bold shrink-0 ${
-                                                pilar.status === "OK" ? "bg-green-950/40 text-green-400 border border-green-800/40" : "bg-amber-950/40 text-amber-400 border border-amber-800/40"
+                                                pilar.status === "OK" ? "bg-emerald-50 dark:bg-green-950/40 text-emerald-700 dark:text-green-400 border border-emerald-300 dark:border-green-800/40" : "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-800/40"
                                               }`}>
                                                 {pilar.status === "OK" ? "✓ Excelente" : "⚠️ Atenção / Melhorar"}
                                               </span>
                                             </div>
                                             
                                             <div className="space-y-1">
-                                              <span className="text-[10px] uppercase font-bold text-gray-500 block">Diagnóstico do Roteiro:</span>
-                                              <p className="text-xs text-gray-300 leading-relaxed">{pilar.problema}</p>
+                                              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-gray-500 block">Diagnóstico do Roteiro:</span>
+                                              <p className="text-xs text-slate-700 dark:text-gray-300 leading-relaxed font-medium">{pilar.problema}</p>
                                             </div>
                                           </div>
 
-                                          <div className="border-t border-gray-800/80 pt-3 space-y-3">
+                                          <div className="border-t border-slate-200 dark:border-gray-800/80 pt-3 space-y-3">
                                             <div>
-                                              <div className="text-[10px] text-[#E2B042] font-bold uppercase tracking-wide mb-1 flex items-center gap-1">
+                                              <div className="text-[10px] text-amber-800 dark:text-[#E2B042] font-bold uppercase tracking-wide mb-1 flex items-center gap-1">
                                                 <span>💡</span> Diretriz de Gravação:
                                               </div>
-                                              <p className="text-xs text-white font-medium leading-relaxed">{pilar.solucao}</p>
+                                              <p className="text-xs text-slate-900 dark:text-white font-medium leading-relaxed">{pilar.solucao}</p>
                                             </div>
 
                                             {pilar.acoes && pilar.acoes.length > 0 && (
                                               <div>
-                                                <span className="text-[10px] text-gray-400 font-bold uppercase block mb-1">Checklist de Ações Práticas:</span>
+                                                <span className="text-[10px] text-slate-600 dark:text-gray-400 font-bold uppercase block mb-1">Checklist de Ações Práticas:</span>
                                                 <ul className="space-y-1.5 pl-1">
                                                   {pilar.acoes.map((acao: string, i: number) => (
-                                                    <li key={i} className="text-[11px] text-gray-300 flex items-start gap-2 leading-relaxed">
-                                                      <span className="text-[#E2B042] font-bold shrink-0">▸</span>
+                                                    <li key={i} className="text-[11px] text-slate-700 dark:text-gray-300 flex items-start gap-2 leading-relaxed">
+                                                      <span className="text-amber-700 dark:text-[#E2B042] font-bold shrink-0">▸</span>
                                                       <span>{acao}</span>
                                                     </li>
                                                   ))}
@@ -4683,9 +5477,9 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                             )}
 
                                             {pilar.exemplo && (
-                                              <div className="bg-[#1A1D29]/70 border border-[#E2B042]/20 p-3 rounded-lg text-xs text-gray-300 space-y-1">
-                                                <span className="text-[10px] font-bold text-[#E2B042] uppercase block">🎯 Exemplo Prático Aplicado:</span>
-                                                <p className="italic text-gray-300 text-[11px] leading-relaxed">"{pilar.exemplo}"</p>
+                                              <div className="bg-amber-50/90 dark:bg-[#1A1D29]/70 border border-amber-300 dark:border-[#E2B042]/20 p-3 rounded-lg text-xs space-y-1 shadow-xs">
+                                                <span className="text-[10px] font-bold text-amber-900 dark:text-[#E2B042] uppercase block">🎯 Exemplo Prático Aplicado:</span>
+                                                <p className="italic text-slate-800 dark:text-gray-300 text-[11px] leading-relaxed font-medium">"{pilar.exemplo}"</p>
                                               </div>
                                             )}
                                           </div>
@@ -4696,21 +5490,21 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                               </div>
 
                               {/* Banner Contextual de Treinamento na Academia */}
-                              <div className="bg-gradient-to-r from-purple-950/30 via-[#1A1D29] to-[#111622] border border-purple-500/30 p-5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                              <div className="bg-purple-50 dark:bg-gradient-to-r dark:from-purple-950/30 dark:via-[#1A1D29] dark:to-[#111622] border border-purple-300 dark:border-purple-500/30 p-5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-2">
                                     <span className="text-base">🎓</span>
-                                    <h5 className="text-xs font-bold uppercase tracking-wider text-purple-300">
+                                    <h5 className="text-xs font-bold uppercase tracking-wider text-purple-900 dark:text-purple-300">
                                       Quer dominar na prática o Framework 3A e Técnicas de Roteiro?
                                     </h5>
                                   </div>
-                                  <p className="text-xs text-gray-400 leading-relaxed">
-                                    Assista às aulas práticas e baixe os materiais de apoio na <strong>Academia Cosmo Alma TV</strong>.
+                                  <p className="text-xs text-slate-600 dark:text-gray-400 leading-relaxed font-medium">
+                                    Assista às aulas práticas e baixe os materiais de apoio na <strong className="text-purple-950 dark:text-white">Academia Cosmo Alma TV</strong>.
                                   </p>
                                 </div>
                                 <button
                                   onClick={() => router.push('/treinamentos')}
-                                  className="px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-lg uppercase tracking-wider transition-all cursor-pointer shrink-0 shadow-[0_0_15px_rgba(168,85,247,0.3)] flex items-center gap-2"
+                                  className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-lg uppercase tracking-wider transition-all cursor-pointer shrink-0 shadow-md flex items-center gap-2"
                                 >
                                   <span>🎬 Assistir Aulas na Academia</span>
                                   <span>→</span>
@@ -4728,6 +5522,12 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                       </div>
                     )}
 
+                    {creatorSubTab === "roteiros" && (
+                      <LaboratorioRoteiros
+                        creatorId={current.id}
+                        creatorName={current.nome_comercial}
+                      />
+                    )}
                   </div>
 
                 </div>

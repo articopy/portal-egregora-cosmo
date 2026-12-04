@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal Egrégora — Apresentação aos Criadores</title>
+<style>
+  :root{--bg:#0d0a1a;--card:#1a1430;--gold:#E2B042;--purple:#a78bfa;--text:#f1ecff;--muted:#a79fc4;--green:#48bb78}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;overflow:hidden}
+  body{background:radial-gradient(ellipse at top,#241a4a 0%,var(--bg) 60%)}
+  .slide{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;padding:6vh 8vw 12vh;animation:in .45s ease}
+  .slide.active{display:flex}
+  @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .tag{color:var(--gold);letter-spacing:.2em;text-transform:uppercase;font-size:clamp(.7rem,1.3vw,.95rem);margin-bottom:1.2vh}
+  h1{font-size:clamp(2rem,5.5vw,4rem);line-height:1.1;background:linear-gradient(90deg,#fff,var(--gold),var(--purple));-webkit-background-clip:text;background-clip:text;color:transparent;margin-bottom:2vh}
+  h2{font-size:clamp(1.6rem,3.8vw,2.8rem);color:var(--gold);margin-bottom:2.5vh}
+  p.lead{font-size:clamp(1rem,2vw,1.5rem);color:var(--muted);max-width:60ch;line-height:1.5}
+  ul{list-style:none;display:grid;gap:1.4vh;font-size:clamp(1rem,1.9vw,1.4rem);max-width:70ch}
+  li{padding-left:1.6em;position:relative;line-height:1.45}
+  li::before{content:"✦";position:absolute;left:0;color:var(--gold)}
+  b{color:#fff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:2vh 1.5vw;margin-top:1vh}
+  .card{background:var(--card);border:1px solid #3a2f66;border-radius:16px;padding:2.2vh 1.4vw}
+  .card .ico{font-size:clamp(1.6rem,3vw,2.4rem)}
+  .card h3{color:var(--gold);margin:.8vh 0;font-size:clamp(1rem,1.8vw,1.3rem)}
+  .card p{color:var(--muted);font-size:clamp(.85rem,1.4vw,1.05rem);line-height:1.4}
+  .steps{counter-reset:s;display:grid;gap:1.6vh;max-width:75ch}
+  .steps div{counter-increment:s;background:var(--card);border-left:4px solid var(--gold);border-radius:10px;padding:1.4vh 1.4vw 1.4vh 3.4vw;position:relative;font-size:clamp(.95rem,1.7vw,1.25rem);line-height:1.4}
+  .steps div::before{content:counter(s);position:absolute;left:1vw;top:50%;transform:translateY(-50%);color:var(--gold);font-weight:700;font-size:1.4em}
+  .pill{display:inline-block;background:#2b2150;border:1px solid var(--purple);color:var(--purple);border-radius:99px;padding:.3vh .9vw;font-size:clamp(.75rem,1.2vw,.95rem);margin:0 .4vw .6vh 0}
+  .bar{position:fixed;bottom:0;left:0;right:0;height:9vh;display:flex;align-items:center;justify-content:space-between;padding:0 3vw;background:rgba(13,10,26,.85);backdrop-filter:blur(6px);border-top:1px solid #2b2150;z-index:5}
+  .bar button{background:#2b2150;color:var(--text);border:1px solid #3a2f66;border-radius:10px;padding:.8vh 1.4vw;cursor:pointer;font-size:clamp(.8rem,1.3vw,1rem)}
+  .bar button:hover{border-color:var(--gold)}
+  .prog{flex:1;height:5px;margin:0 2vw;background:#2b2150;border-radius:9px;overflow:hidden}
+  .prog i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--purple));width:0;transition:width .35s}
+  .count{color:var(--muted);font-size:.9rem;min-width:4.5em;text-align:right}
+  .notes{position:fixed;left:0;right:0;bottom:9vh;background:#120d26;border-top:2px solid var(--gold);padding:1.6vh 3vw;font-size:clamp(.85rem,1.4vw,1.1rem);color:#e7e0ff;display:none;z-index:6;line-height:1.5;max-height:28vh;overflow:auto}
+  .notes.show{display:block}
+  .notes::before{content:"🎙️ Notas do apresentador (tecla N)  ";color:var(--gold);font-weight:700}
+  .hint{position:fixed;top:2vh;right:2vw;color:var(--muted);font-size:.8rem;z-index:5}
+  .center{align-items:center;text-align:center}
+  .center p.lead{margin:0 auto}
+  .logo{width:clamp(70px,9vw,120px);margin-bottom:2vh}
+</style>
+</head>
+<body>
+<div class="hint">← → navegar · N notas · F tela cheia</div>
+
+<!-- 1 -->
+<section class="slide center" data-notes="Boas-vindas calorosa. Objetivo: em 10-15 minutos mostrar o que o Portal oferece ao criador. Tudo aqui e o que voce ve ao entrar com o seu login de criador. Pergunte quem ja entrou no Portal.">
+  <img class="logo" src="/logo.png" alt="Cosmo Alma TV" onerror="this.style.display='none'">
+  <div class="tag">Cosmo Alma TV · Egrégora</div>
+  <h1>Portal Egrégora</h1>
+  <p class="lead">Suas ferramentas de criador: acompanhar, planejar, roteirizar e aprender, em um só lugar.</p>
+</section>
+
+<!-- 2 -->
+<section class="slide" data-notes="Ao entrar, o menu lateral do criador tem duas entradas: AREA DO CRIADOR e Academia Cosmo (Treinamentos). Dentro da Area do Criador ha tres abas. Mostre o menu na tela.">
+  <div class="tag">Visão geral</div>
+  <h2>O que você encontra no Portal</h2>
+  <div class="grid">
+    <div class="card"><div class="ico">📊</div><h3>Visão Geral</h3><p>Repasses, adimplência, contrato, Pix e performance da sua playlist.</p></div>
+    <div class="card"><div class="ico">🌌</div><h3>Evolução Cósmica</h3><p>Diretrizes de roteiro e Shorts com base no seu desempenho.</p></div>
+    <div class="card"><div class="ico">📝</div><h3>Laboratório</h3><p>Pautas e roteiros com IA, no seu estilo.</p></div>
+    <div class="card"><div class="ico">🎓</div><h3>Treinamentos</h3><p>Aulas, materiais e dúvidas com a equipe.</p></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="slide" data-notes="Aba Visao Geral - Repasses e Adimplencia. Explique o status: Egregora Ativa e Alinhada significa elegivel ao rateio do Fundo de Partilha. Existem duas travas: inadimplencia (cota atrasada mais de 10 dias congela repasses) e inassiduidade (sem video na semana, suspenso do rateio do mes). O termometro mostra V1 obrigatorio, V2 e V3 opcionais.">
+  <div class="tag">1 · Área do Criador › Visão Geral</div>
+  <h2>Sua situação na Egrégora, sempre à vista</h2>
+  <ul>
+    <li><b>Status do canal:</b> alinhado e elegível ao rateio do Fundo de Partilha, ou alerta de trava.</li>
+    <li><b>Termômetro de Assiduidade:</b> meta de <b>1 a 3 vídeos por semana</b> (V1 obrigatório, V2 e V3 opcionais).</li>
+    <li><b>Cota mensal:</b> R$ 100,00, vencimento dia 10, com situação do pagamento.</li>
+    <li><b>Alertas de trava:</b> inadimplência (mais de 10 dias) e inassiduidade na semana.</li>
+  </ul>
+</section>
+
+<!-- 4 -->
+<section class="slide" data-notes="Mostre o botao Contrato (download) e o bloco de Pix: QR Code gerado pelo Portal, botao de copiar Pix Copia e Cola e link da fatura. Se nao houver pagamento pendente, aparece a mensagem correspondente. A chave Pix cadastrada tambem aparece ali.">
+  <div class="tag">1 · Área do Criador › Visão Geral</div>
+  <h2>Contrato e Pix sem complicação</h2>
+  <div class="steps">
+    <div><b>Contrato:</b> baixe o seu contrato direto na Área do Criador.</div>
+    <div><b>Pix com QR Code:</b> pague a cota escaneando o código gerado pelo Portal.</div>
+    <div><b>Pix Copia e Cola:</b> copie o código com um clique.</div>
+    <div><b>Fatura:</b> abra o link da cobrança quando precisar.</div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="slide" data-notes="Performance da Playlist: mostra visualizacoes totais, quantidade de videos, media de views, curtidas, comentarios e o video de maior destaque com link para o YouTube. Use para identificar o que funciona e repetir.">
+  <div class="tag">1 · Área do Criador › Visão Geral</div>
+  <h2>Performance da sua playlist no canal</h2>
+  <div class="grid">
+    <div class="card"><div class="ico">👁️</div><h3>Visualizações</h3><p>Total e média por vídeo.</p></div>
+    <div class="card"><div class="ico">🎬</div><h3>Vídeos</h3><p>Quantidade publicada na sua playlist.</p></div>
+    <div class="card"><div class="ico">❤️</div><h3>Curtidas e comentários</h3><p>O quanto o público interage.</p></div>
+    <div class="card"><div class="ico">🏆</div><h3>Vídeo destaque</h3><p>Seu melhor vídeo, com atalho para o YouTube.</p></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="slide" data-notes="Aba Evolucao Cosmica - Roteiro e Shorts. Mostra diretrizes de roteiro e producao por pilares, com diagnostico do roteiro baseado nos dados do seu canal. Ha um banner que leva aos Treinamentos sobre roteiro.">
+  <div class="tag">2 · Área do Criador › Evolução Cósmica</div>
+  <h2>Diretrizes de roteiro e produção</h2>
+  <ul>
+    <li><b>Pilares do seu conteúdo</b> com diagnóstico do roteiro baseado no seu desempenho.</li>
+    <li><b>Dicas práticas</b> para roteiro e Shorts.</li>
+    <li><b>Atalho para os Treinamentos</b> quando quiser aprofundar a técnica.</li>
+  </ul>
+</section>
+
+<!-- 7 -->
+<section class="slide" data-notes="Laboratorio: primeiro preencha o DNA Editorial (nome do programa, nicho, tom de voz, pilares, publico-alvo e linhas vermelhas). Depois clique em Sugerir Nova Pauta; voce pode dispensar a pauta ou aceitar e gerar o roteiro completo. O roteiro vem em tres visoes: blocos, teleprompter e shorts, e pode ser baixado. Faca a demonstracao ao vivo.">
+  <div class="tag">3 · Área do Criador › Laboratório</div>
+  <h2>Da pauta ao roteiro, com a sua voz</h2>
+  <div class="steps">
+    <div><b>Preencha seu DNA Editorial:</b> nicho, tom de voz, pilares, público e linhas vermelhas.</div>
+    <div><b>Sugerir Nova Pauta:</b> a IA propõe uma pauta; você aceita ou dispensa.</div>
+    <div><b>Gerar roteiro completo</b> da pauta aceita.</div>
+    <div><b>Use e baixe:</b> visão em blocos, teleprompter ou Shorts, com download do arquivo.</div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="slide" data-notes="Treinamentos / Academia Cosmo: modulos com aulas em video, materiais anexos (PDF, links, Drive, Canva), comentarios e duvidas respondidas pela equipe, e progresso salvo. Reforce a meta de 1 a 3 videos por semana abordada na aula de frequencia.">
+  <div class="tag">4 · Treinamentos</div>
+  <h2>Academia Cosmo: aprenda no seu ritmo</h2>
+  <ul>
+    <li><b>Módulos e aulas</b> sobre normas, gravação, SEO, assets e kit oficial.</li>
+    <li><b>Materiais de apoio</b> em cada aula (PDF, links, Drive, Canva).</li>
+    <li><b>Comentários e dúvidas</b> respondidos pela equipe.</li>
+    <li><b>Progresso salvo</b> para você continuar de onde parou.</li>
+  </ul>
+</section>
+
+<!-- 9 -->
+<section class="slide" data-notes="Sugira uma rotina simples. Encerre com os proximos passos e abra para perguntas e sugestoes.">
+  <div class="tag">Na prática</div>
+  <h2>Sua rotina semanal</h2>
+  <div class="steps">
+    <div><b>Início da semana:</b> peça uma pauta no Laboratório e gere o roteiro.</div>
+    <div><b>Gravação e publicação:</b> siga o roteiro e o padrão dos Treinamentos. Meta: 1 a 3 vídeos.</div>
+    <div><b>Acompanhe:</b> veja a Visão Geral e a Evolução Cósmica para ajustar a próxima pauta.</div>
+    <div><b>Em dia:</b> confira cota e Pix para manter a elegibilidade ao rateio.</div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section class="slide center" data-notes="Encerramento. Combine prazo para todos preencherem o DNA Editorial e gerarem a primeira pauta. Colete sugestoes.">
+  <div class="tag">Próximos passos</div>
+  <h1>Agora é com você ✨</h1>
+  <div style="margin:2vh 0">
+    <span class="pill">1. Preencha seu DNA Editorial</span>
+    <span class="pill">2. Gere sua primeira pauta e roteiro</span>
+    <span class="pill">3. Confira sua Visão Geral</span>
+    <span class="pill">4. Assista ao módulo 1 dos Treinamentos</span>
+  </div>
+  <p class="lead">Dúvidas e sugestões? Fale com a equipe da Cosmo Alma TV. O Portal cresce com o seu feedback.</p>
+</section>
+<div class="notes" id="notes"></div>
+<div class="bar">
+  <button id="prev">← Anterior</button>
+  <div class="prog"><i id="prog"></i></div>
+  <span class="count" id="count"></span>
+  <button id="next">Próximo →</button>
+</div>
+
+<script>
+(function(){
+  var s=[].slice.call(document.querySelectorAll('.slide')),i=0,
+      n=document.getElementById('notes'),p=document.getElementById('prog'),c=document.getElementById('count');
+  function go(k){
+    i=Math.max(0,Math.min(s.length-1,k));
+    s.forEach(function(e,j){e.classList.toggle('active',j===i)});
+    n.textContent=s[i].dataset.notes||'';
+    p.style.width=((i+1)/s.length*100)+'%';
+    c.textContent=(i+1)+' / '+s.length;
+    history.replaceState(null,'','#'+(i+1));
+  }
+  document.getElementById('next').onclick=function(){go(i+1)};
+  document.getElementById('prev').onclick=function(){go(i-1)};
+  document.addEventListener('keydown',function(e){
+    if(['ArrowRight','PageDown',' '].indexOf(e.key)>-1){e.preventDefault();go(i+1)}
+    else if(['ArrowLeft','PageUp'].indexOf(e.key)>-1){go(i-1)}
+    else if(e.key==='Home'){go(0)}else if(e.key==='End'){go(s.length-1)}
+    else if(e.key==='n'||e.key==='N'){n.classList.toggle('show')}
+    else if(e.key==='f'||e.key==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
+  });
+  var x=null;
+  document.addEventListener('touchstart',function(e){x=e.touches[0].clientX});
+  document.addEventListener('touchend',function(e){if(x===null)return;var d=e.changedTouches[0].clientX-x;if(Math.abs(d)>50)go(i+(d<0?1:-1));x=null});
+  go((parseInt(location.hash.slice(1),10)||1)-1);
+})();
+</script>
+</body>
+</html>

@@ -28,25 +28,28 @@
 
 /* Top Navigation Bar */
 .topNav {
-  height: 70px;
+  min-height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 2rem;
-  background: rgba(17, 22, 34, 0.85);
+  padding: 0.5rem 1.5rem;
+  background: rgba(17, 22, 34, 0.92);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid rgba(226, 176, 66, 0.15);
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 50;
+  position: relative;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
   cursor: pointer;
   text-decoration: none;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .brandLogo {
@@ -57,43 +60,119 @@
   padding: 2px;
   background: #111622;
   box-shadow: 0 0 15px rgba(226, 176, 66, 0.25);
+  flex-shrink: 0;
 }
 
 .brandTitle {
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   background: linear-gradient(135deg, #ffffff 0%, #E2B042 50%, #d8b4fe 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+  white-space: nowrap;
 }
 
 .brandBadge {
   font-size: 0.65rem;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.15em;
   color: #E2B042;
   text-transform: uppercase;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Nav Actions */
-.navActions {
+.navActions,
+.desktopNavActions {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.mobileNavActions {
+  display: none;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.mobileMenuToggle {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(26, 29, 41, 0.85);
+  border: 1px solid rgba(226, 176, 66, 0.35);
+  color: #E2B042;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mobileMenuToggle:hover {
+  background: rgba(226, 176, 66, 0.15);
+  border-color: #E2B042;
+}
+
+.mobileMenuDrawer {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: #111622;
+  border-bottom: 1px solid rgba(226, 176, 66, 0.3);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
+  z-index: 100;
+  animation: slideDownMenu 0.2s ease-out;
+}
+
+@keyframes slideDownMenu {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mobileMenuBtn {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  box-sizing: border-box;
 }
 
 .navBtn {
-  padding: 0.5rem 1rem;
+  padding: 0.45rem 0.9rem;
   border-radius: 9999px;
   font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   transition: all 0.2s ease;
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .navBtnGold {
@@ -119,6 +198,64 @@
   background: rgba(35, 39, 56, 0.9);
   color: #ffffff;
   border-color: rgba(226, 176, 66, 0.4);
+}
+
+@media (max-width: 768px) {
+  .topNav {
+    padding: 0.5rem 0.75rem;
+    min-height: 56px;
+  }
+
+  .brand {
+    gap: 0.5rem;
+  }
+
+  .brandLogo {
+    width: 32px;
+    height: 32px;
+  }
+
+  .brandTitle {
+    font-size: 0.88rem;
+    letter-spacing: 0.02em;
+  }
+
+  .brandBadge {
+    font-size: 0.52rem;
+    letter-spacing: 0.05em;
+  }
+
+  .desktopNavActions {
+    display: none !important;
+  }
+
+  .mobileNavActions {
+    display: flex !important;
+  }
+
+  .heroBanner {
+    padding: 1.75rem 1.25rem !important;
+    min-height: 280px !important;
+  }
+
+  .heroTitle {
+    font-size: 1.35rem !important;
+    line-height: 1.2 !important;
+  }
+
+  .heroDesc {
+    font-size: 0.82rem !important;
+    line-height: 1.4 !important;
+    margin-bottom: 1rem !important;
+  }
+
+  .statsBar {
+    margin: 1rem 0.75rem 0 !important;
+    padding: 1rem !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.75rem !important;
+  }
 }
 
 /* Hero Section (Netflix Style) */
@@ -905,3 +1042,1018 @@
   border-color: #E2B042;
   box-shadow: 0 0 10px rgba(226, 176, 66, 0.2);
 }
+
+/* Progress Bar in Catalog */
+.statsSubtitle {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+.statsTitle {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+.statsRemaining {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  font-weight: 500;
+}
+.statsCompletedBadge {
+  color: #E2B042;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+/* Module Row Header */
+.moduleCompletedTag {
+  color: #34d399;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.moduleCompletedCount {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  font-weight: 500;
+}
+.moduleDesc {
+  font-size: 0.85rem;
+  color: #9ca3af;
+  margin-top: -0.5rem;
+  line-height: 1.5;
+}
+
+/* Player Tab Texts */
+.tabOverviewText {
+  color: #d1d5db;
+  line-height: 1.7;
+  white-space: pre-line;
+  font-size: 0.95rem;
+}
+.emptyMaterialsText {
+  color: #9ca3af;
+  font-style: italic;
+  padding: 1rem 0;
+  font-size: 0.85rem;
+}
+.commentPromptTitle {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+.commentDate {
+  font-size: 0.75rem;
+  color: #9ca3af;
+}
+.commentText {
+  color: #e5e7eb;
+  font-size: 0.9rem;
+  margin: 0.4rem 0;
+  line-height: 1.5;
+}
+
+/* Modal Inner Helpers */
+.modalCloseBtn {
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  font-size: 1.25rem;
+  cursor: pointer;
+  padding: 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.375rem;
+  transition: color 0.2s, background-color 0.2s;
+}
+.modalCloseBtn:hover {
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+.autoFetchBtn {
+  background: transparent;
+  border: none;
+  color: #E2B042;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.autoCalcBadge {
+  font-size: 0.7rem;
+  color: #E2B042;
+  font-weight: 600;
+}
+.modalAttachmentSection {
+  margin-top: 1.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 1rem;
+}
+.anexoToggleGroup {
+  display: flex;
+  gap: 0.3rem;
+  background: #0d1017;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.anexoToggleBtn {
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border-radius: 4px;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+  color: #9ca3af;
+  transition: all 0.2s;
+}
+.anexoToggleBtnActive {
+  background: #E2B042 !important;
+  color: #0b0e14 !important;
+}
+.modalAnexoItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #0d1017;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+.modalAnexoName {
+  font-size: 0.8rem;
+  color: #e5e7eb;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modalUploadDropzone {
+  background: #0d1017;
+  border: 1px dashed rgba(226, 176, 66, 0.3);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  text-align: center;
+  position: relative;
+}
+.modalUploadBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  padding: 0.5rem 1rem;
+  background: rgba(226, 176, 66, 0.15);
+  border: 1px solid #E2B042;
+  border-radius: 9999px;
+  color: #E2B042;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.modalUploadHelp {
+  font-size: 0.7rem;
+  color: #9ca3af;
+  margin-top: 0.4rem;
+}
+.modalNotifySummaryBox {
+  background: #111520;
+  border: 1px solid #E2B042;
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+.modalNotifyTitle {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+}
+.modalNotifyDesc {
+  font-size: 0.85rem;
+  color: #d1d5db;
+  line-height: 1.5;
+  margin: 0.5rem 0 0 0;
+}
+.modalNotifyBodyText {
+  font-size: 0.85rem;
+  color: #e5e7eb;
+  line-height: 1.6;
+}
+
+/* Player Header Breadcrumb (Image 2) */
+.playerBreadcrumb {
+  font-size: 0.8rem;
+  color: #E2B042;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* Playlist Sidebar Items (Image 1) */
+.playlistItemTitle {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.playlistItemTitleSelected {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #E2B042;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.playlistItemMeta {
+  font-size: 0.75rem;
+  color: #9ca3af;
+  margin-top: 2px;
+}
+
+/* Admin CMS Layout (Images 3 & 4) */
+.adminTitle {
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+.adminDesc {
+  color: #9ca3af;
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+}
+
+/* Admin Tab 1 (Content) */
+.adminModuleCard {
+  background: #111520;
+  border: 1px solid rgba(226, 176, 66, 0.2);
+  border-radius: 1rem;
+  padding: 1.5rem;
+}
+.adminModuleTitle {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+.adminModuleDesc {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  margin-top: 0.2rem;
+}
+.adminEmptyState {
+  text-align: center;
+  padding: 3.5rem 1rem;
+  background: #111520;
+  border-radius: 1rem;
+  border: 1px dashed #2D3142;
+}
+.adminEmptyTitle {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 0.4rem;
+}
+.adminEmptyDesc {
+  color: #9ca3af;
+  font-size: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+/* Admin Tab 2: Auditoria de Consumo (Image 3) */
+.auditBanner {
+  margin-bottom: 1.5rem;
+  background: #141824;
+  padding: 1rem 1.5rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.auditBannerTitle {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+.auditBannerDesc {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  margin-top: 0.25rem;
+}
+.auditCondominoName {
+  font-weight: 700;
+  color: #ffffff;
+}
+.auditCondominoEmail {
+  font-size: 0.75rem;
+  color: #9ca3af;
+}
+.auditStatusActive {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #34d399;
+}
+.auditStatusPending {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #f87171;
+}
+.auditProgressTrack {
+  width: 100px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+.auditProgressBar {
+  height: 100%;
+  background: #E2B042;
+}
+.auditProgressPercent {
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+.auditProgressFraction {
+  font-size: 0.75rem;
+  color: #9ca3af;
+}
+.auditRequiredDone {
+  color: #34d399;
+  font-weight: 700;
+  font-size: 0.75rem;
+}
+.auditRequiredPending {
+  color: #f87171;
+  font-weight: 700;
+  font-size: 0.75rem;
+}
+.auditDateCell {
+  font-size: 0.75rem;
+  color: #9ca3af;
+}
+.auditNotifyBtn {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.72rem;
+  border: 1px solid rgba(226, 176, 66, 0.4);
+  background: transparent;
+  color: #E2B042;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  border-radius: 0.375rem;
+  font-weight: 600;
+  transition: all 0.2s;
+}
+.auditNotifyBtn:hover {
+  background: rgba(226, 176, 66, 0.15);
+}
+
+/* Admin Tab 3: Central de Dúvidas (Image 4) */
+.doubtAulaTitle {
+  font-size: 0.75rem;
+  color: #E2B042;
+  font-weight: 700;
+}
+.doubtDate {
+  font-size: 0.75rem;
+  color: #9ca3af;
+}
+.doubtCommentText {
+  color: #ffffff;
+  font-size: 0.9rem;
+  margin: 0.5rem 0;
+  line-height: 1.5;
+}
+.doubtReplyContainer {
+  margin-left: 1.5rem;
+  padding-left: 1rem;
+  border-left: 2px solid #E2B042;
+  margin-top: 0.5rem;
+}
+.doubtReplyText {
+  color: #e5e7eb;
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+  line-height: 1.5;
+}
+.doubtActionBtn {
+  background: transparent;
+  border: none;
+  color: #E2B042;
+  font-size: 0.75rem;
+  cursor: pointer;
+  font-weight: 600;
+  text-align: left;
+  margin-top: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.doubtActionBtn:hover {
+  text-decoration: underline;
+}
+
+/* ==========================================================================
+   LIGHT MODE OVERRIDES FOR TREINAMENTOS
+   ========================================================================== */
+:global(html.light) .container {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+:global(html.light) .mainContent {
+  background: radial-gradient(circle at 50% 0%, rgba(226, 176, 66, 0.1) 0%, transparent 60%),
+              radial-gradient(circle at 100% 100%, rgba(138, 43, 226, 0.05) 0%, transparent 50%),
+              #f8fafc;
+}
+
+:global(html.light) .topNav {
+  background: rgba(255, 255, 255, 0.95);
+  border-bottom-color: #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+:global(html.light) .brandTitle {
+  background: linear-gradient(135deg, #0f172a 0%, #b28212 60%, #7e22ce 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+:global(html.light) .brandBadge {
+  color: #b28212;
+  background: rgba(226, 176, 66, 0.15);
+  border-color: rgba(226, 176, 66, 0.3);
+}
+
+:global(html.light) .brandLogo {
+  background: #ffffff;
+  border-color: rgba(178, 130, 18, 0.4);
+}
+
+:global(html.light) .navBtnGhost {
+  background: #ffffff;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+:global(html.light) .navBtnGhost:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+:global(html.light) .mobileMenuDrawer {
+  background: #ffffff;
+  border-bottom-color: #cbd5e1;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);
+}
+
+:global(html.light) .mobileMenuToggle {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+/* Stats Progress Bar (Print 3) */
+:global(html.light) .statsBar {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+:global(html.light) .statsSubtitle {
+  color: #64748b !important;
+}
+
+:global(html.light) .statsTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .statsRemaining {
+  color: #64748b !important;
+}
+
+:global(html.light) .statsCompletedBadge {
+  color: #b28212 !important;
+}
+
+:global(html.light) .progressBarTrack {
+  background: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+}
+
+/* Module Rows & Headers (Print 3) */
+:global(html.light) .moduleTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .moduleDesc {
+  color: #475569 !important;
+}
+
+:global(html.light) .moduleCompletedCount {
+  color: #64748b !important;
+}
+
+:global(html.light) .moduleCompletedTag {
+  color: #059669 !important;
+}
+
+/* Lesson Cards (Print 3) */
+:global(html.light) .lessonCard {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
+}
+
+:global(html.light) .lessonCard:hover {
+  border-color: #d97706 !important;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1), 0 0 15px rgba(226, 176, 66, 0.2) !important;
+}
+
+:global(html.light) .cardThumbWrapper {
+  background: #f1f5f9 !important;
+}
+
+:global(html.light) .cardTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .cardDesc {
+  color: #475569 !important;
+}
+
+:global(html.light) .cardFooter {
+  border-top-color: #f1f5f9 !important;
+  color: #64748b !important;
+}
+
+:global(html.light) .cardAttachmentsCount {
+  color: #d97706 !important;
+}
+
+:global(html.light) .cardProviderBadge {
+  background: rgba(255, 255, 255, 0.95) !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* Player Mode */
+:global(html.light) .playerContainer {
+  background: #f8fafc !important;
+}
+
+:global(html.light) .playerBackBtn {
+  background: #ffffff !important;
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+
+:global(html.light) .playerBackBtn:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+:global(html.light) .playerTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .playerInfoBar {
+  border-bottom-color: #e2e8f0 !important;
+}
+
+:global(html.light) .playerTabsNav {
+  border-bottom-color: #e2e8f0 !important;
+}
+
+:global(html.light) .tabBtn {
+  color: #64748b !important;
+}
+
+:global(html.light) .tabBtn:hover {
+  color: #0f172a !important;
+}
+
+:global(html.light) .tabBtnActive {
+  color: #b28212 !important;
+}
+
+:global(html.light) .tabOverviewText {
+  color: #1e293b !important;
+}
+
+:global(html.light) .emptyMaterialsText {
+  color: #64748b !important;
+}
+
+:global(html.light) .materialItem {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+:global(html.light) .materialName {
+  color: #0f172a !important;
+}
+
+:global(html.light) .materialUrl {
+  color: #64748b !important;
+}
+
+/* Comments & Discussion */
+:global(html.light) .commentInputBox {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+:global(html.light) .commentPromptTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .commentTextarea {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+:global(html.light) .commentCard {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+:global(html.light) .commentAuthor {
+  color: #0f172a !important;
+}
+
+:global(html.light) .commentDate {
+  color: #64748b !important;
+}
+
+:global(html.light) .commentText {
+  color: #334155 !important;
+}
+
+/* Cinema Playlist Sidebar */
+:global(html.light) .playlistSidebar {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
+}
+
+:global(html.light) .playlistHeader {
+  background: #f8fafc !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+:global(html.light) .playlistTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .playlistSub {
+  color: #64748b !important;
+}
+
+:global(html.light) .playlistItem {
+  border-bottom-color: #f1f5f9 !important;
+  color: #334155 !important;
+}
+
+:global(html.light) .playlistItem:hover {
+  background: #f8fafc !important;
+}
+
+:global(html.light) .playlistItemActive {
+  background: #fef3c7 !important;
+  border-left-color: #b28212 !important;
+}
+
+/* Modals & Forms (Print 5) */
+:global(html.light) .modalOverlay {
+  background: rgba(15, 23, 42, 0.6) !important;
+}
+
+:global(html.light) .modalBox {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #0f172a !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.15) !important;
+}
+
+:global(html.light) .modalHeader {
+  border-bottom-color: #e2e8f0 !important;
+}
+
+:global(html.light) .modalTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .modalCloseBtn {
+  color: #64748b !important;
+}
+
+:global(html.light) .modalCloseBtn:hover {
+  color: #0f172a !important;
+  background-color: #f1f5f9 !important;
+}
+
+:global(html.light) .formLabel {
+  color: #0f172a !important;
+  font-weight: 700 !important;
+}
+
+:global(html.light) .formInput,
+:global(html.light) .formSelect,
+:global(html.light) .formTextarea {
+  background: #ffffff !important;
+  border: 1.5px solid #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+:global(html.light) .formInput:focus,
+:global(html.light) .formSelect:focus,
+:global(html.light) .formTextarea:focus {
+  border-color: #d97706 !important;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15) !important;
+}
+
+:global(html.light) .autoFetchBtn {
+  color: #b28212 !important;
+}
+
+:global(html.light) .autoCalcBadge {
+  color: #b28212 !important;
+}
+
+:global(html.light) .modalAttachmentSection {
+  border-top-color: #e2e8f0 !important;
+}
+
+:global(html.light) .anexoToggleGroup {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+
+:global(html.light) .anexoToggleBtn {
+  color: #64748b !important;
+}
+
+:global(html.light) .modalAnexoItem {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+
+:global(html.light) .modalAnexoName {
+  color: #0f172a !important;
+  font-weight: 500 !important;
+}
+
+:global(html.light) .modalUploadDropzone {
+  background: #f8fafc !important;
+  border-color: #d97706 !important;
+}
+
+:global(html.light) .modalUploadHelp {
+  color: #64748b !important;
+}
+
+:global(html.light) .modalNotifySummaryBox {
+  background: #fefce8 !important;
+  border-color: #fde047 !important;
+}
+
+:global(html.light) .modalNotifyTitle {
+  color: #0f172a !important;
+}
+
+:global(html.light) .modalNotifyDesc {
+  color: #475569 !important;
+}
+
+:global(html.light) .modalNotifyBodyText {
+  color: #334155 !important;
+}
+
+/* Player Header Breadcrumb (Image 2) */
+:global(html.light) .playerBreadcrumb {
+  color: #92400e !important;
+  font-weight: 800 !important;
+}
+
+/* Cinema Playlist Sidebar (Image 1) */
+:global(html.light) .playlistItemTitle {
+  color: #0f172a !important;
+  font-weight: 600 !important;
+}
+:global(html.light) .playlistItemTitleSelected {
+  color: #92400e !important;
+  font-weight: 800 !important;
+}
+:global(html.light) .playlistItemMeta {
+  color: #475569 !important;
+  font-weight: 600 !important;
+}
+
+/* Complete Button & Cinema Tabs (Image 2) */
+:global(html.light) .completeBtnActive {
+  background: #ecfdf5 !important;
+  color: #047857 !important;
+  border-color: #10b981 !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .tabBtn {
+  color: #334155 !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .tabBtn:hover {
+  color: #0f172a !important;
+}
+:global(html.light) .tabBtnActive {
+  color: #92400e !important;
+  font-weight: 800 !important;
+}
+:global(html.light) .tabBtnActive::after {
+  background: #92400e !important;
+  box-shadow: 0 0 8px #92400e !important;
+}
+
+/* Admin CMS Header & Tabs (Images 3 & 4) */
+:global(html.light) .adminTitle {
+  color: #0f172a !important;
+  font-weight: 800 !important;
+}
+:global(html.light) .adminDesc {
+  color: #475569 !important;
+  font-weight: 500 !important;
+}
+:global(html.light) .adminTabs {
+  background: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+}
+:global(html.light) .adminTabBtn {
+  color: #334155 !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .adminTabBtn:hover {
+  color: #0f172a !important;
+  background: #f1f5f9 !important;
+}
+:global(html.light) .adminTabBtnActive {
+  background: #b28212 !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(178, 130, 18, 0.4) !important;
+}
+
+/* Content Management (Tab 1) */
+:global(html.light) .adminModuleCard {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04) !important;
+}
+:global(html.light) .adminModuleTitle {
+  color: #0f172a !important;
+}
+:global(html.light) .adminModuleDesc {
+  color: #475569 !important;
+}
+:global(html.light) .adminEmptyState {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+:global(html.light) .adminEmptyTitle {
+  color: #0f172a !important;
+}
+:global(html.light) .adminEmptyDesc {
+  color: #475569 !important;
+}
+
+/* Auditoria de Consumo (Image 3) */
+:global(html.light) .auditBanner {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04) !important;
+}
+:global(html.light) .auditBannerTitle {
+  color: #0f172a !important;
+  font-weight: 800 !important;
+}
+:global(html.light) .auditBannerDesc {
+  color: #475569 !important;
+  font-weight: 500 !important;
+}
+:global(html.light) .auditTableWrapper {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.04) !important;
+}
+:global(html.light) .auditTable th {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  font-weight: 800 !important;
+  font-size: 0.75rem !important;
+  border-bottom: 2px solid #cbd5e1 !important;
+}
+:global(html.light) .auditTable td {
+  color: #1e293b !important;
+  border-bottom-color: #f1f5f9 !important;
+}
+:global(html.light) .auditTable tr:hover td {
+  background: #f8fafc !important;
+}
+:global(html.light) .auditCondominoName {
+  color: #0f172a !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .auditCondominoEmail {
+  color: #475569 !important;
+  font-weight: 500 !important;
+}
+:global(html.light) .auditStatusActive {
+  color: #047857 !important;
+  background: #ecfdf5 !important;
+  border: 1px solid #a7f3d0 !important;
+  padding: 2px 8px !important;
+  border-radius: 4px !important;
+  display: inline-block !important;
+}
+:global(html.light) .auditStatusPending {
+  color: #b91c1c !important;
+  background: #fef2f2 !important;
+  border: 1px solid #fecaca !important;
+  padding: 2px 8px !important;
+  border-radius: 4px !important;
+  display: inline-block !important;
+}
+:global(html.light) .auditProgressTrack {
+  background: #e2e8f0 !important;
+  border: 1px solid #cbd5e1 !important;
+}
+:global(html.light) .auditProgressBar {
+  background: #d97706 !important;
+}
+:global(html.light) .auditProgressPercent {
+  color: #0f172a !important;
+  font-weight: 800 !important;
+}
+:global(html.light) .auditProgressFraction {
+  color: #475569 !important;
+  font-weight: 600 !important;
+}
+:global(html.light) .auditRequiredDone {
+  color: #047857 !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .auditRequiredPending {
+  color: #b91c1c !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .auditDateCell {
+  color: #334155 !important;
+  font-weight: 500 !important;
+}
+:global(html.light) .auditNotifyBtn {
+  background: #fef3c7 !important;
+  border: 1px solid #f59e0b !important;
+  color: #92400e !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .auditNotifyBtn:hover {
+  background: #fde68a !important;
+  color: #78350f !important;
+}
+
+/* Central de Dúvidas (Image 4) */
+:global(html.light) .doubtAulaTitle {
+  color: #92400e !important;
+  font-weight: 800 !important;
+}
+:global(html.light) .doubtDate {
+  color: #475569 !important;
+  font-weight: 500 !important;
+}
+:global(html.light) .doubtCommentText {
+  color: #0f172a !important;
+  font-weight: 500 !important;
+}
+:global(html.light) .doubtReplyContainer {
+  border-left-color: #b45309 !important;
+  background: #f8fafc !important;
+  border-radius: 0 0.5rem 0.5rem 0 !important;
+}
+:global(html.light) .doubtReplyText {
+  color: #1e293b !important;
+  font-weight: 500 !important;
+}
+:global(html.light) .doubtActionBtn {
+  color: #92400e !important;
+  font-weight: 700 !important;
+}
+:global(html.light) .doubtActionBtn:hover {
+  color: #78350f !important;
+}
+

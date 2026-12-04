@@ -190,7 +190,7 @@ export async function GET(
       const geminiKey = (process.env.GEMINI_API_KEY || "").trim();
       if (geminiKey && recentVideosListText) {
         try {
-          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${geminiKey}`;
           const systemInstruction = 
             "Você é o Mentor de Roteiro e Performance Audiovisual do canal Cosmo Alma TV. Sua função é auditar a performance e roteirização dos criadores de conteúdo do canal.\n" +
             "IMPORTANTE: Os criadores são responsáveis EXCLUSIVAMENTE pelo conteúdo gravado e roteirizado (Retenção nos Primeiros 15 Segundos e Estratégia de Shorts/Cortes). A embalagem, títulos e SEO são cuidados pela gestão do canal e NÃO devem ser abordados aqui.\n" +

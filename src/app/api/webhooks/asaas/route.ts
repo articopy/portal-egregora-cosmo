@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { sendCreatorWelcomeAndTrainingNotification } from "@/lib/services/email";
 
+import { verifyWebhookSecret } from "@/lib/webhook-auth";
+
 export async function POST(request: Request) {
+  if (!verifyWebhookSecret(request)) {
+    return NextResponse.json({ detail: "Não autorizado." }, { status: 401 });
+  }
   try {
     const payload = await request.json();
     const event = payload.event;
@@ -11,8 +16,8 @@ export async function POST(request: Request) {
 
     if (!customerId) {
       return NextResponse.json(
-        { detail: "Identificador do cliente não encontrado no pagamento." },
-        { status: 400 }
+        { status: "ignored", detail: "Identificador do cliente não encontrado no pagamento." },
+        { status: 200 }
       );
     }
 
@@ -25,8 +30,8 @@ export async function POST(request: Request) {
 
     if (error || !condomino) {
       return NextResponse.json(
-        { detail: "Condômino não encontrado para o cliente Asaas especificado." },
-        { status: 404 }
+        { status: "ignored", detail: "Condômino não encontrado para o cliente Asaas especificado." },
+        { status: 200 }
       );
     }
 

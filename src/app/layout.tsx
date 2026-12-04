@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Josefin_Sans, Inter } from "next/font/google";
 import "./globals.css";
+import { ThemeProvider } from "@/context/ThemeContext";
 
 const josefinSans = Josefin_Sans({
   variable: "--font-josefin-sans",
@@ -26,13 +27,38 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`${josefinSans.variable} ${inter.variable} h-full antialiased dark`}
+      className={`dark ${josefinSans.variable} ${inter.variable} h-full antialiased`}
+      data-theme="dark"
+      suppressHydrationWarning
     >
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                try {
+                  var storedTheme = localStorage.getItem('egregora-theme');
+                  var theme = storedTheme === 'light' ? 'light' : 'dark';
+                  if (theme === 'light') {
+                    document.documentElement.classList.remove('dark');
+                    document.documentElement.classList.add('light');
+                    document.documentElement.setAttribute('data-theme', 'light');
+                  } else {
+                    document.documentElement.classList.remove('light');
+                    document.documentElement.classList.add('dark');
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                  }
+                } catch (e) {}
+              })();
+            `,
+          }}
+        />
         <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
       </head>
-      <body className="min-h-full flex flex-col bg-[#111622] text-white selection:bg-[#E2B042] selection:text-black">
-        {children}
+      <body className="min-h-full flex flex-col bg-background text-foreground selection:bg-[#E2B042] selection:text-black">
+        <ThemeProvider>
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

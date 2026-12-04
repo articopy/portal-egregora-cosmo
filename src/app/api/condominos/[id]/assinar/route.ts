@@ -1,12 +1,23 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { createCustomer, createSubscription } from "@/lib/services/asaas";
+import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    // Only authenticated administrators can manually trigger the signature route
+    // Normal signing flow must be triggered by Assinafy webhook (/api/webhooks/assinafy)
+    const user = await getAuthenticatedUser(request);
+    if (!user || !isUserAdmin(user)) {
+      return NextResponse.json(
+        { detail: "Acesso não autorizado. Apenas administradores podem simular ou disparar a assinatura manualmente." },
+        { status: 403 }
+      );
+    }
+
     const { id } = await params;
 
     // Fetch the condomino

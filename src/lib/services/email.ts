@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { supabase } from "@/lib/supabase";
 
 const host = process.env.SMTP_HOST;
 const port = parseInt(process.env.SMTP_PORT || "465", 10);
@@ -651,5 +652,329 @@ export async function sendIndividualTrainingReminderNotification({
     html: getBaseTemplate("Lembrete de Capacitação", contentHtml)
   });
 }
+
+/**
+ * Notificação disparada quando o Administrador cadastra/libera uma nova pauta para o Editor
+ */
+export async function sendEditorNewDemandNotification({
+  editorName,
+  editorEmail,
+  canalNome,
+  tituloPauta,
+  driveUrl,
+  prazoFormatado,
+  valorUnitario = 80,
+  instrucoes
+}: {
+  editorName: string;
+  editorEmail: string;
+  canalNome: string;
+  tituloPauta: string;
+  driveUrl: string;
+  prazoFormatado?: string;
+  valorUnitario?: number;
+  instrucoes?: string;
+}) {
+  if (!editorEmail || !editorEmail.includes("@")) {
+    console.warn("[SMTP] E-mail do editor inválido. Notificação de demanda não enviada.");
+    return null;
+  }
+
+  const subject = `🎬 [Portal Egrégora] Novo Material Disponível para Edição — ${canalNome}`;
+
+  const contentHtml = `
+    <p>Olá, <strong>${editorName}</strong>,</p>
+    <p>Um novo material bruto foi disponibilizado pela gestão da <strong>Cosmo Alma TV</strong> para edição e pós-produção audiovisual:</p>
+
+    <div style="background: linear-gradient(135deg, rgba(226,176,66,0.12) 0%, rgba(138,43,226,0.12) 100%); border: 1px solid #E2B042; border-radius: 10px; padding: 20px; margin: 20px 0;">
+      <div style="font-size: 11px; color: #E2B042; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 5px;">
+        Canal / Criador:
+      </div>
+      <h3 style="color: #FFFFFF; font-size: 18px; margin: 0 0 12px 0;">${canalNome}</h3>
+
+      <div style="font-size: 11px; color: #E2B042; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 5px;">
+        Pauta / Título Provisório:
+      </div>
+      <div style="color: #ECE8F5; font-size: 16px; font-weight: 600; margin-bottom: 12px;">
+        ${tituloPauta}
+      </div>
+
+      <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+        <tr>
+          <td style="color: #9CA3AF; font-size: 13px; padding: 4px 0;">Prazo de Entrega:</td>
+          <td style="color: #FBBF24; font-size: 13px; font-weight: bold; padding: 4px 0; text-align: right;">${prazoFormatado || "A combinar"}</td>
+        </tr>
+        <tr>
+          <td style="color: #9CA3AF; font-size: 13px; padding: 4px 0;">Valor da Peça:</td>
+          <td style="color: #34D399; font-size: 13px; font-weight: bold; padding: 4px 0; text-align: right;">R$ ${valorUnitario.toFixed(2).replace(".", ",")}</td>
+        </tr>
+      </table>
+
+      ${instrucoes ? `
+        <div style="margin-top: 15px; padding-top: 12px; border-top: 1px solid #2D3142;">
+          <div style="font-size: 11px; color: #E2B042; text-transform: uppercase; font-weight: bold; margin-bottom: 4px;">Orientações Específicas:</div>
+          <div style="font-size: 13px; color: #D1D5DB; line-height: 1.5; white-space: pre-line;">${instrucoes}</div>
+        </div>
+      ` : ""}
+    </div>
+
+    <p style="text-align: center; margin: 25px 0;">
+      <a href="${driveUrl}" target="_blank" style="background-color: #E2B042; color: #0B0E14; padding: 14px 28px; text-decoration: none; border-radius: 30px; font-weight: bold; font-size: 15px; display: inline-block; box-shadow: 0 0 15px rgba(226,176,66,0.4);">
+        📁 Acessar Pasta no Google Drive
+      </a>
+    </p>
+
+    <div style="background-color: #111622; border-left: 3px solid #E2B042; border-radius: 6px; padding: 12px 16px; margin: 20px 0;">
+      <div style="font-size: 12px; color: #E2B042; font-weight: bold; margin-bottom: 4px;">📌 Procedimento Obrigatório para Homologação:</div>
+      <ul style="margin: 0; padding-left: 18px; color: #D1D5DB; font-size: 13px; line-height: 1.6;">
+        <li>Inserir o arquivo de <strong>transcrição do áudio</strong> na mesma pasta do Google Drive.</li>
+        <li>Garantir que a versão final do corte foi <strong>revisada e aprovada pelo Criador</strong>.</li>
+      </ul>
+    </div>
+  `;
+
+  return sendEmail({
+    to: editorEmail,
+    subject,
+    html: getBaseTemplate("Novo Material para Edição", contentHtml)
+  });
+}
+
+/**
+ * Notificação de Fechamento Mensal / Extrato de Produção do Editor
+ */
+export async function sendEditorMonthlyClosingNotification({
+  editorName,
+  editorEmail,
+  chavePix,
+  mesCompetencia,
+  qtdVideos,
+  valorTotal,
+  videos = []
+}: {
+  editorName: string;
+  editorEmail: string;
+  chavePix?: string;
+  mesCompetencia: string;
+  qtdVideos: number;
+  valorTotal: number;
+  videos?: Array<{ titulo: string; canal: string; valor: number }>;
+}) {
+  if (!editorEmail || !editorEmail.includes("@")) {
+    console.warn("[SMTP] E-mail do editor inválido. Extrato não enviado.");
+    return null;
+  }
+
+  const subject = `💰 [Portal Egrégora] Extrato de Produção & Fechamento — Competência ${mesCompetencia}`;
+
+  const videoListHtml = videos.length > 0 ? `
+    <table class="details-table" style="margin-top: 15px;">
+      <thead>
+        <tr>
+          <th style="color: #E2B042; width: 60%;">Vídeo / Canal</th>
+          <th style="color: #E2B042; text-align: right; width: 40%;">Valor Unitário</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${videos.map((v) => `
+          <tr>
+            <td style="color: #ECE8F5; font-size: 13px;">
+              <strong>${v.titulo}</strong>
+              <div style="color: #9CA3AF; font-size: 11px;">${v.canal}</div>
+            </td>
+            <td style="color: #34D399; font-size: 13px; font-weight: bold; text-align: right;">
+              R$ ${v.valor.toFixed(2).replace(".", ",")}
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  ` : "";
+
+  const contentHtml = `
+    <p>Olá, <strong>${editorName}</strong>,</p>
+    <p>A gestão da <strong>Cosmo Alma TV</strong> consolidou o fechamento da sua produção audiovisual referente à competência <strong>${mesCompetencia}</strong>.</p>
+
+    <div style="background: linear-gradient(135deg, rgba(56,161,105,0.15) 0%, rgba(226,176,66,0.15) 100%); border: 1px solid #38A169; border-radius: 10px; padding: 20px; margin: 20px 0;">
+      <div style="color: #38A169; font-weight: bold; font-size: 12px; text-transform: uppercase; margin-bottom: 5px;">
+        Fechamento Consolidado
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px;">
+        <span style="font-size: 14px; color: #ECE8F5;">Total de Peças Entregues:</span>
+        <strong style="font-size: 18px; color: #FFFFFF;">${qtdVideos} vídeos</strong>
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #2D3142; padding-top: 10px;">
+        <span style="font-size: 15px; color: #E2B042; font-weight: bold;">Total Líquido Apurado:</span>
+        <strong style="font-size: 24px; color: #34D399;">R$ ${valorTotal.toFixed(2).replace(".", ",")}</strong>
+      </div>
+      ${chavePix ? `
+        <div style="margin-top: 12px; padding: 8px 12px; background-color: #111622; border-radius: 6px; font-size: 12px; color: #9CA3AF;">
+          Chave PIX para Liquidação: <strong style="color: #ECE8F5;">${chavePix}</strong>
+        </div>
+      ` : ""}
+    </div>
+
+    ${videoListHtml}
+
+    <p style="font-size: 13px; color: #9CA3AF; margin-top: 25px; line-height: 1.5;">
+      Por favor, confira a relação das peças acima. O pagamento será efetuado conforme os termos do seu contrato de prestação de serviços. Caso haja qualquer divergência, entre em contato imediatamente com a administração.
+    </p>
+  `;
+
+  return sendEmail({
+    to: editorEmail,
+    subject,
+    html: getBaseTemplate("Extrato Mensal de Edição", contentHtml)
+  });
+}
+
+/**
+ * Notificação Executiva aos Sócios: Pagamento de Editor Liquidado
+ */
+export async function sendSociosEditorPaymentNotification({
+  editorName,
+  chavePix,
+  mesCompetencia,
+  qtdVideos,
+  valorTotal,
+  comprovanteUrl,
+  observacoes,
+  dataPagamento,
+  videos = [],
+}: {
+  editorName: string;
+  chavePix?: string;
+  mesCompetencia: string;
+  qtdVideos: number;
+  valorTotal: number;
+  comprovanteUrl?: string;
+  observacoes?: string;
+  dataPagamento?: string;
+  videos?: Array<{ titulo: string; canal: string; valor: number }>;
+}) {
+  // 1. Obter e-mails dos sócios cadastrados na tabela 'socios' (ativos e com notificar_email = true)
+  let recipientEmails: string[] = [];
+  try {
+    const { data: sociosDb, error: sociosErr } = await supabase
+      .from("socios")
+      .select("email")
+      .eq("ativo", true)
+      .eq("notificar_email", true);
+
+    if (sociosDb && sociosDb.length > 0) {
+      recipientEmails = sociosDb.map((s: any) => s.email.trim()).filter(Boolean);
+    }
+  } catch (err) {
+    console.error("[SMTP] Erro ao buscar lista de sócios na tabela:", err);
+  }
+
+  // Fallback para adminEmails se tabela não retornar dados
+  if (recipientEmails.length === 0) {
+    recipientEmails = adminEmails;
+  }
+
+  if (recipientEmails.length === 0) {
+    console.warn("[SMTP] Nenhum sócio/administrador configurado para receber notificações.");
+    return null;
+  }
+
+  const subject = `📢 [Financeiro] Pagamento Liquidado — Editor ${editorName} (${mesCompetencia})`;
+
+  const dataFormatada = dataPagamento
+    ? new Date(dataPagamento).toLocaleDateString("pt-BR")
+    : new Date().toLocaleDateString("pt-BR");
+
+  const videoListHtml = videos.length > 0 ? `
+    <table class="details-table" style="margin-top: 15px; width: 100%; border-collapse: collapse;">
+      <thead>
+        <tr style="border-bottom: 1px solid #2D3142;">
+          <th style="color: #E2B042; text-align: left; padding: 8px 4px; font-size: 12px; width: 65%;">Vídeo Homologado / Canal</th>
+          <th style="color: #E2B042; text-align: right; padding: 8px 4px; font-size: 12px; width: 35%;">Valor</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${videos.map((v) => `
+          <tr style="border-bottom: 1px solid #1A1D29;">
+            <td style="color: #ECE8F5; font-size: 12px; padding: 6px 4px;">
+              <strong>${v.titulo}</strong>
+              <div style="color: #9CA3AF; font-size: 11px;">${v.canal}</div>
+            </td>
+            <td style="color: #34D399; font-size: 12px; font-weight: bold; text-align: right; padding: 6px 4px;">
+              R$ ${v.valor.toFixed(2).replace(".", ",")}
+            </td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  ` : "";
+
+  const contentHtml = `
+    <p>Prezados Sócios,</p>
+    <p>Informamos que o fechamento da produção do editor foi <strong>liquidado via PIX</strong> e automaticamente lançado como despesa no <strong>Financeiro Geral</strong> (categoria: <em>Design/Edição</em>):</p>
+
+    <div style="background: linear-gradient(135deg, rgba(226,176,66,0.12) 0%, rgba(56,161,105,0.12) 100%); border: 1px solid #E2B042; border-radius: 10px; padding: 18px; margin: 18px 0;">
+      <div style="color: #E2B042; font-weight: bold; font-size: 12px; text-transform: uppercase; margin-bottom: 10px; letter-spacing: 1px;">
+        Resumo Executivo da Liquidação
+      </div>
+      <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+        <tr>
+          <td style="padding: 4px 0; color: #9CA3AF;">Favorecido:</td>
+          <td style="padding: 4px 0; color: #FFFFFF; font-weight: bold; text-align: right;">${editorName}</td>
+        </tr>
+        <tr>
+          <td style="padding: 4px 0; color: #9CA3AF;">Competência:</td>
+          <td style="padding: 4px 0; color: #ECE8F5; text-align: right;">${mesCompetencia}</td>
+        </tr>
+        <tr>
+          <td style="padding: 4px 0; color: #9CA3AF;">Peças Homologadas:</td>
+          <td style="padding: 4px 0; color: #ECE8F5; text-align: right;">${qtdVideos} vídeos</td>
+        </tr>
+        <tr>
+          <td style="padding: 4px 0; color: #9CA3AF;">Data do Pagamento:</td>
+          <td style="padding: 4px 0; color: #ECE8F5; text-align: right;">${dataFormatada}</td>
+        </tr>
+        ${chavePix ? `
+        <tr>
+          <td style="padding: 4px 0; color: #9CA3AF;">Chave PIX:</td>
+          <td style="padding: 4px 0; color: #E2B042; font-family: monospace; text-align: right;">${chavePix}</td>
+        </tr>
+        ` : ""}
+        <tr style="border-top: 1px solid #2D3142;">
+          <td style="padding: 10px 0 0 0; color: #34D399; font-size: 15px; font-weight: bold;">Total Liquidado:</td>
+          <td style="padding: 10px 0 0 0; color: #34D399; font-size: 22px; font-weight: bold; text-align: right;">
+            R$ ${valorTotal.toFixed(2).replace(".", ",")}
+          </td>
+        </tr>
+      </table>
+
+      ${comprovanteUrl ? `
+        <div style="margin-top: 15px; text-align: center; border-top: 1px dashed #2D3142; padding-top: 12px;">
+          <a href="${comprovanteUrl}" target="_blank" style="display: inline-block; background-color: #111622; border: 1px solid #E2B042; color: #E2B042; padding: 8px 16px; border-radius: 6px; font-size: 12px; font-weight: bold; text-decoration: none;">
+            📎 Visualizar Comprovante PIX / Recibo
+          </a>
+        </div>
+      ` : ""}
+
+      ${observacoes ? `
+        <div style="margin-top: 12px; padding: 10px; background-color: #111622; border-radius: 6px; font-size: 12px; color: #9CA3AF;">
+          <strong style="color: #ECE8F5;">Observações:</strong> ${observacoes}
+        </div>
+      ` : ""}
+    </div>
+
+    ${videoListHtml}
+
+    <p style="font-size: 11px; color: #9CA3AF; margin-top: 25px; line-height: 1.5; border-top: 1px solid #2D3142; padding-top: 15px;">
+      ℹ️ <strong>Nota Informativa:</strong> Este comunicado é enviado automaticamente para conhecimento e controle financeiro dos sócios. Não requer aprovação.
+    </p>
+  `;
+
+  return sendEmail({
+    to: recipientEmails,
+    subject,
+    html: getBaseTemplate("Aviso de Pagamento Realizado — Editores", contentHtml),
+  });
+}
+
 
 

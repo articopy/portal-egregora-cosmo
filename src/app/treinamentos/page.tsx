@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
 import styles from './treinamentos.module.css';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 // Types
 export interface TreinamentoModulo {
@@ -156,6 +157,14 @@ const DEFAULT_AULAS: TreinamentoAula[] = [
   }
 ];
 
+// Envia o token da sessão do Supabase nas chamadas às APIs protegidas
+async function authedFetch(input: string, init: RequestInit = {}) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const headers = new Headers(init.headers || {});
+  if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
+  return fetch(input, { ...init, headers });
+}
+
 export default function TreinamentosPage() {
   const router = useRouter();
 
@@ -169,6 +178,7 @@ export default function TreinamentosPage() {
   const [viewMode, setViewMode] = useState<'catalog' | 'player' | 'admin'>('catalog');
   const [adminTab, setAdminTab] = useState<'content' | 'audit' | 'doubts'>('content');
   const [playerTab, setPlayerTab] = useState<'overview' | 'materials' | 'comments'>('overview');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Content Data
   const [modulos, setModulos] = useState<TreinamentoModulo[]>([]);
@@ -207,7 +217,7 @@ export default function TreinamentosPage() {
     setIndividualNotificationFeedback(null);
     try {
       const adminName = currentUser?.user_metadata?.nome || (currentUser?.email ? currentUser.email.split('@')[0] : 'Administração Cosmo Alma TV');
-      const res = await fetch('/api/treinamentos/notificar-criadores', {
+      const res = await authedFetch('/api/treinamentos/notificar-criadores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -236,7 +246,7 @@ export default function TreinamentosPage() {
     setEmailNotificationFeedback(null);
     try {
       const moduloAulas = aulas.filter((a) => a.modulo_id === modulo.id);
-      const res = await fetch('/api/treinamentos/notificar-criadores', {
+      const res = await authedFetch('/api/treinamentos/notificar-criadores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -269,7 +279,7 @@ export default function TreinamentosPage() {
       const formData = new FormData();
       formData.append('file', file);
 
-      const res = await fetch('/api/treinamentos/upload', {
+      const res = await authedFetch('/api/treinamentos/upload', {
         method: 'POST',
         body: formData
       });
@@ -304,7 +314,7 @@ export default function TreinamentosPage() {
     setIsFetchingVideoInfo(true);
     setVideoInfoFeedback(null);
     try {
-      const res = await fetch('/api/treinamentos/video-info', {
+      const res = await authedFetch('/api/treinamentos/video-info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: url.trim(), provider })
@@ -584,7 +594,7 @@ export default function TreinamentosPage() {
     setNovoComentario('');
 
     try {
-      const res = await fetch('/api/treinamentos/comentarios', {
+      const res = await authedFetch('/api/treinamentos/comentarios', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(commentPayload)
@@ -649,7 +659,7 @@ export default function TreinamentosPage() {
     setRespostaTexto('');
 
     try {
-      const res = await fetch('/api/treinamentos/comentarios', {
+      const res = await authedFetch('/api/treinamentos/comentarios', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(replyPayload)
@@ -887,7 +897,7 @@ export default function TreinamentosPage() {
     <div className={styles.container}>
       {/* Top Bar Navigation */}
       <header className={styles.topNav}>
-        <div className={styles.brand} onClick={() => setViewMode('catalog')}>
+        <div className={styles.brand} onClick={() => { setViewMode('catalog'); setIsMobileMenuOpen(false); }}>
           <img src="/logo.png" alt="Cosmo Alma TV" className={styles.brandLogo} />
           <div>
             <div className={styles.brandTitle}>COSMO ALMA TV</div>
@@ -895,7 +905,10 @@ export default function TreinamentosPage() {
           </div>
         </div>
 
-        <div className={styles.navActions}>
+        {/* Desktop Nav Actions */}
+        <div className={styles.desktopNavActions}>
+          <ThemeToggle variant="header" />
+
           <button
             onClick={() => router.push('/')}
             className={`${styles.navBtn} ${styles.navBtnGhost}`}
@@ -921,6 +934,55 @@ export default function TreinamentosPage() {
             </button>
           )}
         </div>
+
+        {/* Mobile Nav Actions (Compact Icon Toggle + Menu Button) */}
+        <div className={styles.mobileNavActions}>
+          <ThemeToggle variant="icon" />
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className={styles.mobileMenuToggle}
+            aria-label="Abrir Menu de Navegação"
+          >
+            {isMobileMenuOpen ? '✕' : '☰'}
+          </button>
+        </div>
+
+        {/* Mobile Dropdown Drawer */}
+        {isMobileMenuOpen && (
+          <div className={styles.mobileMenuDrawer}>
+            <button
+              onClick={() => { router.push('/'); setIsMobileMenuOpen(false); }}
+              className={`${styles.mobileMenuBtn} ${styles.navBtnGhost}`}
+            >
+              <span>←</span>
+              <span>Voltar ao Portal Geral</span>
+            </button>
+
+            {viewMode !== 'catalog' && (
+              <button
+                onClick={() => { setViewMode('catalog'); setIsMobileMenuOpen(false); }}
+                className={`${styles.mobileMenuBtn} ${styles.navBtnGhost}`}
+              >
+                <span>🍿</span>
+                <span>Ver Catálogo de Aulas</span>
+              </button>
+            )}
+
+            {userRole === 'admin' && (
+              <button
+                onClick={() => {
+                  setViewMode(viewMode === 'admin' ? 'catalog' : 'admin');
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`${styles.mobileMenuBtn} ${viewMode === 'admin' ? styles.navBtnGhost : styles.navBtnGold}`}
+              >
+                <span>{viewMode === 'admin' ? '👁️' : '⚙️'}</span>
+                <span>{viewMode === 'admin' ? 'Ver como Aluno' : 'Gestão & Auditoria (Admin)'}</span>
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {/* ========================================================================= */}
@@ -981,10 +1043,10 @@ export default function TreinamentosPage() {
           {/* Progress & Compliance Bar */}
           <div className={styles.statsBar}>
             <div>
-              <div style={{ fontSize: '0.8rem', color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <div className={styles.statsSubtitle}>
                 Sua Jornada de Capacitação
               </div>
-              <div style={{ fontSize: '1.2rem', fontWeight: '700', color: '#ffffff' }}>
+              <div className={styles.statsTitle}>
                 {completedCount} de {totalAulasCount} aulas concluídas ({progressPercent}%)
               </div>
             </div>
@@ -996,11 +1058,11 @@ export default function TreinamentosPage() {
             </div>
 
             {progressPercent === 100 ? (
-              <div style={{ color: '#E2B042', fontWeight: '700', fontSize: '0.85rem' }}>
+              <div className={styles.statsCompletedBadge}>
                 🏆 100% Capacitado & Conforme!
               </div>
             ) : (
-              <div style={{ color: '#9ca3af', fontSize: '0.8rem' }}>
+              <div className={styles.statsRemaining}>
                 {totalAulasCount - completedCount} restantes
               </div>
             )}
@@ -1037,17 +1099,17 @@ export default function TreinamentosPage() {
                           </span>
                         )}
                         {isAllCompleted && (
-                          <span style={{ color: '#34d399', fontSize: '0.8rem', fontWeight: '700' }}>
+                          <span className={styles.moduleCompletedTag}>
                             ✓ Módulo Completo
                           </span>
                         )}
                       </div>
-                      <span style={{ fontSize: '0.8rem', color: '#9ca3af' }}>
+                      <span className={styles.moduleCompletedCount}>
                         {moduloCompleted}/{moduleAulas.length} aulas assistidas
                       </span>
                     </div>
 
-                    <p style={{ fontSize: '0.85rem', color: '#9ca3af', marginTop: '-0.5rem' }}>
+                    <p className={styles.moduleDesc}>
                       {modulo.descricao}
                     </p>
 
@@ -1128,7 +1190,7 @@ export default function TreinamentosPage() {
               {/* Lesson Controls & Actions */}
               <div className={styles.playerInfoBar}>
                 <div>
-                  <div style={{ fontSize: '0.8rem', color: '#E2B042', fontWeight: '700', textTransform: 'uppercase' }}>
+                  <div className={styles.playerBreadcrumb}>
                     {modulos.find((m) => m.id === activeAula.modulo_id)?.titulo} • Aula #{activeAula.ordem}
                   </div>
                   <h1 className={styles.playerTitle}>{activeAula.titulo}</h1>
@@ -1171,7 +1233,7 @@ export default function TreinamentosPage() {
               {/* Tab 1: Overview */}
               {playerTab === 'overview' && (
                 <div className={styles.tabContent}>
-                  <p style={{ color: '#d1d5db', lineHeight: '1.7', whiteSpace: 'pre-line' }}>
+                  <p className={styles.tabOverviewText}>
                     {activeAula.descricao || 'Sem descrição cadastrada para esta aula.'}
                   </p>
                 </div>
@@ -1206,7 +1268,7 @@ export default function TreinamentosPage() {
                       ))}
                     </div>
                   ) : (
-                    <div style={{ color: '#9ca3af', fontStyle: 'italic', padding: '1rem 0' }}>
+                    <div className={styles.emptyMaterialsText}>
                       Nenhum material complementar anexado a esta aula.
                     </div>
                   )}
@@ -1219,7 +1281,7 @@ export default function TreinamentosPage() {
                   <div className={styles.commentsContainer}>
                     {/* Add Comment Input */}
                     <div className={styles.commentInputBox}>
-                      <div style={{ fontSize: '0.85rem', fontWeight: '700', color: '#ffffff' }}>
+                      <div className={styles.commentPromptTitle}>
                         Deixe sua dúvida ou consideração para a Administração:
                       </div>
                       <textarea
@@ -1256,12 +1318,12 @@ export default function TreinamentosPage() {
                                   {com.autor_role === 'admin' ? 'Gestor' : 'Criador'}
                                 </span>
                               </div>
-                              <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
+                              <span className={styles.commentDate}>
                                 {new Date(com.created_at).toLocaleDateString('pt-BR')}
                               </span>
                             </div>
 
-                            <p style={{ color: '#e5e7eb', fontSize: '0.9rem', margin: '0.4rem 0' }}>
+                            <p className={styles.commentText}>
                               {com.comentario}
                             </p>
 
@@ -1284,7 +1346,7 @@ export default function TreinamentosPage() {
                                     </span>
                                   </div>
                                 </div>
-                                <p style={{ color: '#e5e7eb', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+                                <p className={styles.commentText}>
                                   {rep.comentario}
                                 </p>
                               </div>
@@ -1373,19 +1435,10 @@ export default function TreinamentosPage() {
                           className={styles.playlistItemThumb}
                         />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div
-                            style={{
-                              fontSize: '0.85rem',
-                              fontWeight: isSelected ? '700' : '500',
-                              color: isSelected ? '#E2B042' : '#ffffff',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis'
-                            }}
-                          >
+                          <div className={isSelected ? styles.playlistItemTitleSelected : styles.playlistItemTitle}>
                             {aula.ordem}. {aula.titulo}
                           </div>
-                          <div style={{ fontSize: '0.75rem', color: '#9ca3af', marginTop: '2px' }}>
+                          <div className={styles.playlistItemMeta}>
                             {aula.duracao_minutos} min • {aula.video_provider.toUpperCase()}
                           </div>
                         </div>
@@ -1406,10 +1459,10 @@ export default function TreinamentosPage() {
         <main className={styles.adminContainer}>
           <div className={styles.adminHeader}>
             <div>
-              <h1 style={{ fontSize: '1.75rem', fontWeight: '800', color: '#ffffff' }}>
+              <h1 className={styles.adminTitle}>
                 Gestão da Academia Cosmo Alma TV
               </h1>
-              <p style={{ color: '#9ca3af', fontSize: '0.85rem' }}>
+              <p className={styles.adminDesc}>
                 Autonomia total para gerenciar trilhas, aulas do YouTube/Vimeo, anexos e auditar o consumo dos condôminos.
               </p>
             </div>
@@ -1468,12 +1521,12 @@ export default function TreinamentosPage() {
 
               {/* Modules & Lessons List */}
               {modulos.length === 0 && !isLoadingContent ? (
-                <div style={{ textAlign: 'center', padding: '3.5rem 1rem', background: '#111520', borderRadius: '1rem', border: '1px dashed #2D3142' }}>
+                <div className={styles.adminEmptyState}>
                   <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>🎬</div>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#ffffff', marginBottom: '0.4rem' }}>
+                  <h3 className={styles.adminEmptyTitle}>
                     Nenhuma Trilha ou Módulo cadastrado ainda
                   </h3>
-                  <p style={{ color: '#9ca3af', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+                  <p className={styles.adminEmptyDesc}>
                     Clique no botão acima para criar sua primeira trilha de treinamento oficial.
                   </p>
                   <button
@@ -1493,21 +1546,16 @@ export default function TreinamentosPage() {
                   return (
                     <div
                       key={modulo.id}
-                      style={{
-                        background: '#111520',
-                        border: '1px solid rgba(226,176,66,0.2)',
-                        borderRadius: '1rem',
-                        padding: '1.5rem'
-                      }}
+                      className={styles.adminModuleCard}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                           <span style={{ fontSize: '1.5rem' }}>{modulo.icone}</span>
                           <div>
-                            <h3 style={{ fontSize: '1.2rem', fontWeight: '700', color: '#ffffff' }}>
+                            <h3 className={styles.adminModuleTitle}>
                               {modulo.titulo}
                             </h3>
-                            <p style={{ fontSize: '0.8rem', color: '#9ca3af' }}>{modulo.descricao}</p>
+                            <p className={styles.adminModuleDesc}>{modulo.descricao}</p>
                           </div>
                         </div>
 
@@ -1620,11 +1668,11 @@ export default function TreinamentosPage() {
           {/* TAB 2: Consumption Audit (Matrix) */}
           {adminTab === 'audit' && (
             <div>
-              <div style={{ marginBottom: '1.5rem', background: '#141824', padding: '1rem 1.5rem', borderRadius: '0.75rem', border: '1px solid rgba(255,255,255,0.08)' }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: '700', color: '#ffffff' }}>
+              <div className={styles.auditBanner}>
+                <div className={styles.auditBannerTitle}>
                   📊 Auditoria de Conformidade & Capacitação dos Condôminos
                 </div>
-                <p style={{ fontSize: '0.8rem', color: '#9ca3af', marginTop: '0.25rem' }}>
+                <p className={styles.auditBannerDesc}>
                   Acompanhe exatamente quais criadores já assistiram às normas e procedimentos e quem está com treinamentos pendentes. Você pode acionar notificações individuais a qualquer momento.
                 </p>
                 {individualNotificationFeedback && (
@@ -1667,35 +1715,35 @@ export default function TreinamentosPage() {
                       return (
                         <tr key={cond.id}>
                           <td>
-                            <div style={{ fontWeight: '700', color: '#ffffff' }}>{cond.nome_comercial}</div>
-                            <div style={{ fontSize: '0.75rem', color: '#9ca3af' }}>{cond.email}</div>
+                            <div className={styles.auditCondominoName}>{cond.nome_comercial}</div>
+                            <div className={styles.auditCondominoEmail}>{cond.email}</div>
                           </td>
                           <td>
-                            <span style={{ fontSize: '0.75rem', fontWeight: '700', color: cond.status === 'ATIVO_ADIMPLENTE' ? '#34d399' : '#f87171' }}>
+                            <span className={cond.status === 'ATIVO_ADIMPLENTE' ? styles.auditStatusActive : styles.auditStatusPending}>
                               {cond.status || 'ATIVO'}
                             </span>
                           </td>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <div style={{ width: '100px', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '9999px', overflow: 'hidden' }}>
-                                <div style={{ width: `${userPercent}%`, height: '100%', background: '#E2B042' }} />
+                              <div className={styles.auditProgressTrack}>
+                                <div className={styles.auditProgressBar} style={{ width: `${userPercent}%` }} />
                               </div>
-                              <span style={{ fontWeight: '700', fontSize: '0.8rem' }}>{userPercent}%</span>
-                              <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>({userCompleted.length}/{aulas.length})</span>
+                              <span className={styles.auditProgressPercent}>{userPercent}%</span>
+                              <span className={styles.auditProgressFraction}>({userCompleted.length}/{aulas.length})</span>
                             </div>
                           </td>
                           <td>
                             {isRequiredDone ? (
-                              <span style={{ color: '#34d399', fontWeight: '700', fontSize: '0.75rem' }}>
+                              <span className={styles.auditRequiredDone}>
                                 🟢 100% Conforme ({requiredCompleted.length}/{requiredAulas.length})
                               </span>
                             ) : (
-                              <span style={{ color: '#f87171', fontWeight: '700', fontSize: '0.75rem' }}>
+                              <span className={styles.auditRequiredPending}>
                                 🔴 Pendente ({requiredCompleted.length}/{requiredAulas.length})
                               </span>
                             )}
                           </td>
-                          <td style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
+                          <td className={styles.auditDateCell}>
                             {userCompleted.length > 0
                               ? new Date(userCompleted[userCompleted.length - 1].concluido_em || Date.now()).toLocaleString('pt-BR')
                               : 'Nunca assistiu'}
@@ -1704,18 +1752,7 @@ export default function TreinamentosPage() {
                             <button
                               onClick={() => handleNotifyIndividualCondomino(cond)}
                               disabled={notificandoCondominoId === cond.id}
-                              className={`${styles.navBtn} ${styles.navBtnGhost}`}
-                              style={{
-                                padding: '0.25rem 0.6rem',
-                                fontSize: '0.72rem',
-                                border: '1px solid rgba(226, 176, 66, 0.4)',
-                                color: '#E2B042',
-                                cursor: notificandoCondominoId === cond.id ? 'not-allowed' : 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.3rem',
-                                whiteSpace: 'nowrap'
-                              }}
+                              className={styles.auditNotifyBtn}
                             >
                               {notificandoCondominoId === cond.id ? '⏳ Enviando...' : '✉️ Notificar Treinamento'}
                             </button>
@@ -1737,7 +1774,7 @@ export default function TreinamentosPage() {
                 const replies = comentarios.filter((r) => r.resposta_de_id === com.id);
                 return (
                   <div key={com.id} className={styles.commentCard}>
-                    <div style={{ fontSize: '0.75rem', color: '#E2B042', fontWeight: '700' }}>
+                    <div className={styles.doubtAulaTitle}>
                       Aula: {targetAula?.titulo || 'Videoaula'}
                     </div>
                     <div className={styles.commentHeader}>
@@ -1745,12 +1782,12 @@ export default function TreinamentosPage() {
                         <span>{com.autor_nome}</span>
                         <span className={`${styles.commentRoleBadge} ${styles.roleCreator}`}>Criador</span>
                       </div>
-                      <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
+                      <span className={styles.doubtDate}>
                         {new Date(com.created_at).toLocaleString('pt-BR')}
                       </span>
                     </div>
 
-                    <p style={{ color: '#ffffff', fontSize: '0.9rem', margin: '0.5rem 0' }}>
+                    <p className={styles.doubtCommentText}>
                       {com.comentario}
                     </p>
 
@@ -1758,18 +1795,13 @@ export default function TreinamentosPage() {
                     {replies.map((rep) => (
                       <div
                         key={rep.id}
-                        style={{
-                          marginLeft: '1.5rem',
-                          paddingLeft: '1rem',
-                          borderLeft: '2px solid #E2B042',
-                          marginTop: '0.5rem'
-                        }}
+                        className={styles.doubtReplyContainer}
                       >
                         <div className={styles.commentAuthor}>
                           <span>{rep.autor_nome}</span>
                           <span className={`${styles.commentRoleBadge} ${styles.roleAdmin}`}>Sua Resposta</span>
                         </div>
-                        <p style={{ color: '#e5e7eb', fontSize: '0.85rem' }}>{rep.comentario}</p>
+                        <p className={styles.doubtReplyText}>{rep.comentario}</p>
                       </div>
                     ))}
 
@@ -1805,16 +1837,7 @@ export default function TreinamentosPage() {
                           setRespostaComentarioId(com.id);
                           setRespostaTexto('');
                         }}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#E2B042',
-                          fontSize: '0.75rem',
-                          cursor: 'pointer',
-                          fontWeight: '600',
-                          textAlign: 'left',
-                          marginTop: '0.4rem'
-                        }}
+                        className={styles.doubtActionBtn}
                       >
                         ↩ Responder Dúvida
                       </button>
@@ -1844,7 +1867,7 @@ export default function TreinamentosPage() {
               </h2>
               <button
                 onClick={() => setIsModuloModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', color: '#9ca3af', fontSize: '1.2rem', cursor: 'pointer' }}
+                className={styles.modalCloseBtn}
               >
                 ✕
               </button>
@@ -1938,7 +1961,7 @@ export default function TreinamentosPage() {
               </h2>
               <button
                 onClick={() => setIsAulaModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', color: '#9ca3af', fontSize: '1.2rem', cursor: 'pointer' }}
+                className={styles.modalCloseBtn}
               >
                 ✕
               </button>
@@ -1999,17 +2022,7 @@ export default function TreinamentosPage() {
                       type="button"
                       onClick={() => handleAutoFetchVideoInfo(editingAula?.video_url || '', editingAula?.video_provider || 'youtube')}
                       disabled={isFetchingVideoInfo || !editingAula?.video_url}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: '#E2B042',
-                        fontSize: '0.75rem',
-                        fontWeight: '700',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '3px'
-                      }}
+                      className={styles.autoFetchBtn}
                     >
                       {isFetchingVideoInfo ? '⏳ Identificando...' : '⚡ Puxar Dados do Vídeo'}
                     </button>
@@ -2032,7 +2045,7 @@ export default function TreinamentosPage() {
                     }}
                   />
                   {videoInfoFeedback && (
-                    <span style={{ fontSize: '0.75rem', color: '#34d399', fontWeight: '600', marginTop: '3px' }}>
+                    <span style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: '600', marginTop: '3px' }}>
                       {videoInfoFeedback}
                     </span>
                   )}
@@ -2043,7 +2056,7 @@ export default function TreinamentosPage() {
                 <div className={styles.formGroup}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <label className={styles.formLabel}>Duração (minutos)</label>
-                    <span style={{ fontSize: '0.7rem', color: '#E2B042', fontWeight: '600' }}>⚡ Automático</span>
+                    <span className={styles.autoCalcBadge}>⚡ Automático</span>
                   </div>
                   <input
                     type="number"
@@ -2088,43 +2101,25 @@ export default function TreinamentosPage() {
               </div>
 
               {/* Attachments Section */}
-              <div style={{ marginTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '1rem' }}>
+              <div className={styles.modalAttachmentSection}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
                   <label className={styles.formLabel} style={{ marginBottom: 0 }}>
                     📎 Materiais Anexados ({editingAula?.materiais_anexos?.length || 0})
                   </label>
                   
                   {/* Mode Toggle */}
-                  <div style={{ display: 'flex', gap: '0.3rem', background: '#0d1017', padding: '3px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div className={styles.anexoToggleGroup}>
                     <button
                       type="button"
                       onClick={() => setAnexoTab('upload')}
-                      style={{
-                        padding: '3px 8px',
-                        fontSize: '0.7rem',
-                        fontWeight: '700',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        background: anexoTab === 'upload' ? '#E2B042' : 'transparent',
-                        color: anexoTab === 'upload' ? '#0b0e14' : '#9ca3af'
-                      }}
+                      className={`${styles.anexoToggleBtn} ${anexoTab === 'upload' ? styles.anexoToggleBtnActive : ''}`}
                     >
                       📁 Upload do Computador
                     </button>
                     <button
                       type="button"
                       onClick={() => setAnexoTab('link')}
-                      style={{
-                        padding: '3px 8px',
-                        fontSize: '0.7rem',
-                        fontWeight: '700',
-                        borderRadius: '4px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        background: anexoTab === 'link' ? '#E2B042' : 'transparent',
-                        color: anexoTab === 'link' ? '#0b0e14' : '#9ca3af'
-                      }}
+                      className={`${styles.anexoToggleBtn} ${anexoTab === 'link' ? styles.anexoToggleBtnActive : ''}`}
                     >
                       🔗 Link Externo (Drive/Canva)
                     </button>
@@ -2137,21 +2132,13 @@ export default function TreinamentosPage() {
                     {editingAula.materiais_anexos.map((anexo, idx) => (
                       <div
                         key={idx}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          background: '#0d1017',
-                          padding: '0.5rem 0.75rem',
-                          borderRadius: '0.4rem',
-                          border: '1px solid rgba(255,255,255,0.05)'
-                        }}
+                        className={styles.modalAnexoItem}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
                           <span style={{ fontSize: '0.9rem' }}>
                             {anexo.tipo === 'pdf' ? '📕' : anexo.tipo === 'canva' ? '🎨' : anexo.tipo === 'drive' ? '📁' : '🔗'}
                           </span>
-                          <span style={{ fontSize: '0.8rem', color: '#e5e7eb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span className={styles.modalAnexoName}>
                             {anexo.nome}
                           </span>
                         </div>
@@ -2179,16 +2166,7 @@ export default function TreinamentosPage() {
 
                 {/* OPTION 1: Direct File Upload */}
                 {anexoTab === 'upload' && (
-                  <div
-                    style={{
-                      background: '#0d1017',
-                      border: '1px dashed rgba(226,176,66,0.3)',
-                      borderRadius: '0.5rem',
-                      padding: '1rem',
-                      textAlign: 'center',
-                      position: 'relative'
-                    }}
-                  >
+                  <div className={styles.modalUploadDropzone}>
                     <input
                       type="file"
                       id="anexoFileInput"
@@ -2199,27 +2177,16 @@ export default function TreinamentosPage() {
                     />
                     <label
                       htmlFor="anexoFileInput"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.5rem',
-                        cursor: isUploadingAnexo ? 'not-allowed' : 'pointer',
-                        padding: '0.5rem 1rem',
-                        background: 'rgba(226,176,66,0.15)',
-                        border: '1px solid #E2B042',
-                        borderRadius: '9999px',
-                        color: '#E2B042',
-                        fontSize: '0.8rem',
-                        fontWeight: '700'
-                      }}
+                      className={styles.modalUploadBtn}
+                      style={{ cursor: isUploadingAnexo ? 'not-allowed' : 'pointer' }}
                     >
                       {isUploadingAnexo ? '⏳ Enviando arquivo ao Supabase...' : '📁 Escolher PDF ou Arquivo do Computador'}
                     </label>
-                    <p style={{ fontSize: '0.7rem', color: '#9ca3af', marginTop: '0.4rem' }}>
+                    <p className={styles.modalUploadHelp}>
                       Formatos aceitos: PDF, DOCX, ZIP, Imagens (até 100MB). O arquivo será salvo diretamente na nuvem da Egrégora.
                     </p>
                     {uploadFeedback && (
-                      <div style={{ fontSize: '0.75rem', color: '#34d399', fontWeight: '700', marginTop: '0.4rem' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: '700', marginTop: '0.4rem' }}>
                         {uploadFeedback}
                       </div>
                     )}
@@ -2296,18 +2263,18 @@ export default function TreinamentosPage() {
                   setNotificandoModulo(null);
                   setEmailNotificationFeedback(null);
                 }}
-                style={{ background: 'transparent', border: 'none', color: '#9ca3af', fontSize: '1.2rem', cursor: 'pointer' }}
+                className={styles.modalCloseBtn}
               >
                 ✕
               </button>
             </div>
 
             <div>
-              <div style={{ background: '#111520', border: '1px solid #E2B042', borderRadius: '0.75rem', padding: '1.25rem', marginBottom: '1.25rem' }}>
+              <div className={styles.modalNotifySummaryBox}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
                   <span style={{ fontSize: '1.75rem' }}>{notificandoModulo.icone}</span>
                   <div>
-                    <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#ffffff', margin: 0 }}>
+                    <h3 className={styles.modalNotifyTitle}>
                       {notificandoModulo.titulo}
                     </h3>
                     <span style={{ fontSize: '0.75rem', color: '#E2B042', fontWeight: '600' }}>
@@ -2316,7 +2283,7 @@ export default function TreinamentosPage() {
                   </div>
                 </div>
 
-                <p style={{ fontSize: '0.85rem', color: '#d1d5db', lineHeight: '1.5', margin: '0.5rem 0 0 0' }}>
+                <p className={styles.modalNotifyDesc}>
                   {notificandoModulo.descricao}
                 </p>
 
@@ -2329,7 +2296,7 @@ export default function TreinamentosPage() {
                 )}
               </div>
 
-              <p style={{ fontSize: '0.85rem', color: '#e5e7eb', lineHeight: '1.6' }}>
+              <p className={styles.modalNotifyBodyText}>
                 Ao confirmar, um e-mail com a identidade visual da <strong>Cosmo Alma TV</strong> será enviado para todos os criadores de conteúdo cadastrados no portal, informando sobre a nova trilha de capacitação e convidando-os a assistir e baixar os materiais.
               </p>
 

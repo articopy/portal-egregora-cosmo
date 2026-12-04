@@ -16,7 +16,11 @@ try {
   // 1. Limpar deploys anteriores usando métodos nativos robustos do Node.js
   if (fs.existsSync(TEMP_DIR)) {
     log("Limpando pasta temporária antiga...");
-    fs.rmSync(TEMP_DIR, { recursive: true, force: true });
+    try {
+      fs.rmSync(TEMP_DIR, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } catch (e) {
+      log("Aviso ao limpar pasta temporária antiga: " + e.message);
+    }
   }
   if (fs.existsSync(ZIP_FILE)) {
     log("Removendo zip antigo...");
@@ -55,11 +59,13 @@ try {
     }
   });
 
-  // Copiar .env.production como .env (configuração de produção)
+  // Copiar .env.production como .env, .env.production e env.production
   const envProductionPath = path.join(ROOT_DIR, ".env.production");
   if (fs.existsSync(envProductionPath)) {
-    log("Copiando .env.production como .env...");
+    log("Copiando .env.production como .env, .env.production e env.production...");
     fs.copyFileSync(envProductionPath, path.join(TEMP_DIR, ".env"));
+    fs.copyFileSync(envProductionPath, path.join(TEMP_DIR, ".env.production"));
+    fs.copyFileSync(envProductionPath, path.join(TEMP_DIR, "env.production"));
   }
 
   // Criar .npmrc para compatibilidade de dependências no servidor
@@ -125,6 +131,42 @@ console.log('Platform:', process.platform);
 console.log('Working Directory:', __dirname);
 console.log('PORT env:', process.env.PORT);
 
+// Carregar variáveis de ambiente explicitamente do .env para o runtime do Passenger
+try {
+  const { loadEnvConfig } = require('@next/env');
+  loadEnvConfig(__dirname);
+} catch (e) {}
+
+const envCandidates = ['.env', '.env.production', 'env.production', '.env.local'];
+for (const envName of envCandidates) {
+  const envFilePath = path.join(__dirname, envName);
+  if (fs.existsSync(envFilePath)) {
+    try {
+      const fileData = fs.readFileSync(envFilePath, 'utf8');
+      fileData.split(/\\r?\\n/).forEach(line => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) return;
+        const eq = trimmed.indexOf('=');
+        if (eq > 0) {
+          const k = trimmed.substring(0, eq).trim();
+          let v = trimmed.substring(eq + 1).trim();
+          if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+            v = v.slice(1, -1);
+          }
+          if (v.startsWith('\\\\$')) {
+            v = v.substring(1);
+          }
+          if (!process.env[k]) {
+            process.env[k] = v;
+          }
+        }
+      });
+      console.log('[Server] Variaveis carregadas de ' + envName);
+    } catch (e) {}
+  }
+}
+console.log('ASAAS_API_KEY status:', process.env.ASAAS_API_KEY ? 'OK (' + process.env.ASAAS_API_KEY.substring(0, 10) + '...)' : 'NAO ENCONTRADA');
+
 const { createServer } = require('http');
 const { parse } = require('url');
 const next = require('next');
@@ -189,6 +231,7 @@ require('./server.js');
     const pkgContent = JSON.parse(fs.readFileSync(destPkgPath, "utf8"));
     if (pkgContent.scripts) {
       pkgContent.scripts.start = "node server.js";
+      pkgContent.scripts.build = "next build --webpack";
     }
     fs.writeFileSync(destPkgPath, JSON.stringify(pkgContent, null, 2), "utf8");
   }
@@ -208,6 +251,9 @@ require('./server.js');
     "eslint.config.mjs",
     "next-env.d.ts",
     ".env",
+    ".env.production",
+    "env.production",
+    ".npmrc",
     "server.js",
     "app.js",
     "index.js",
@@ -217,9 +263,17 @@ require('./server.js');
   const tarCommand = `tar -a -c -f "${ZIP_FILE}" -C "${TEMP_DIR}" ${filesAndFolders.map(f => `"${f}"`).join(" ")}`;
   execSync(tarCommand, { stdio: "inherit" });
 
+  // Também manter egregora-deploy-source.zip sincronizado caso seja usado pelo usuário
+  const SOURCE_ZIP_FILE = path.join(ROOT_DIR, "egregora-deploy-source.zip");
+  fs.copyFileSync(ZIP_FILE, SOURCE_ZIP_FILE);
+
   // 5. Limpar pasta temporária
   log("Limpando pasta temporária...");
-  fs.rmSync(TEMP_DIR, { recursive: true, force: true });
+  try {
+    fs.rmSync(TEMP_DIR, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  } catch (cleanupErr) {
+    log("Aviso: Não foi possível remover completamente a pasta temporária agora (arquivo ocupado pelo SO).");
+  }
 
   log(`Sucesso! O arquivo '${path.basename(ZIP_FILE)}' foi criado com o código-fonte pronto para compilação remota no Hostinger.`);
 } catch (e) {

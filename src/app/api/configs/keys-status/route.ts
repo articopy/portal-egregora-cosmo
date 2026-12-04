@@ -14,7 +14,6 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({
-    hasDescriptKey: !!process.env.DESCRIPT_API_KEY,
     hasGeminiKey: !!process.env.GEMINI_API_KEY
   });
 }

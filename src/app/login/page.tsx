@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export default function Login() {
   const router = useRouter();
@@ -69,6 +70,17 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-[#111622] nebula-gradient flex flex-col justify-center items-center px-4 font-sans relative overflow-hidden">
+      {/* Top Bar with Return & Theme Toggle */}
+      <div className="absolute top-4 left-4 right-4 flex justify-between items-center z-20 max-w-4xl mx-auto w-full px-2">
+        <button
+          onClick={() => router.push("/")}
+          className="text-xs font-semibold text-gray-400 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 bg-[#1A1D29]/60 hover:bg-[#1A1D29] border border-gray-800 px-3 py-1.5 rounded-full"
+        >
+          ← Voltar ao Portal
+        </button>
+        <ThemeToggle variant="header" />
+      </div>
+
       {/* Background Decorative Circles */}
       <div className="absolute top-1/4 left-1/4 h-72 w-72 bg-purple-500/10 rounded-full blur-3xl"></div>
       <div className="absolute bottom-1/4 right-1/4 h-72 w-72 bg-yellow-500/5 rounded-full blur-3xl"></div>

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: #111622;
   --foreground: #ffffff;
@@ -8,6 +10,17 @@
   --gold-hover: #D69E2E;
   --success: #38A169;
   --danger: #E53E3E;
+}
+
+html.light,
+[data-theme="light"] {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --gold: #b28212;
+  --gold-hover: #966e0e;
+  --success: #2f855a;
+  --danger: #c53030;
 }
 
 @theme inline {
@@ -25,6 +38,7 @@ body {
   color: var(--foreground);
   font-family: 'Josefin Sans', Inter, system-ui, sans-serif;
   overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 /* Custom mystical glowing effects */
@@ -102,7 +116,429 @@ body {
   animation: nebulaPulse 10s ease-in-out infinite;
 }
 
-/* Print layout optimizations for financial PDF report exporting */
+/* ==========================================================================
+   LIGHT MODE STYLING & VISUAL COMFORT ENHANCEMENTS
+   ========================================================================== */
+html.light,
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+html.light .nebula-gradient,
+[data-theme="light"] .nebula-gradient {
+  background: radial-gradient(circle at 10% 20%, rgba(147, 51, 234, 0.05) 0%, transparent 40%),
+              radial-gradient(circle at 90% 80%, rgba(59, 130, 246, 0.05) 0%, transparent 40%),
+              #f8fafc !important;
+}
+
+html.light .glass-panel,
+[data-theme="light"] .glass-panel {
+  background: rgba(255, 255, 255, 0.9) !important;
+  border: 1px solid rgba(178, 130, 18, 0.2) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+html.light .mystic-glow,
+[data-theme="light"] .mystic-glow {
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05), 0 0 15px rgba(178, 130, 18, 0.12) !important;
+}
+
+html.light .mystic-border,
+[data-theme="light"] .mystic-border {
+  border-color: rgba(178, 130, 18, 0.25) !important;
+}
+
+html.light .mystic-border-hover:hover,
+[data-theme="light"] .mystic-border-hover:hover {
+  border-color: rgba(178, 130, 18, 0.6) !important;
+  box-shadow: 0 0 15px rgba(178, 130, 18, 0.2) !important;
+}
+
+/* Scrollbars in Light Mode */
+html.light ::-webkit-scrollbar-track,
+[data-theme="light"] ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+html.light ::-webkit-scrollbar-thumb,
+[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(178, 130, 18, 0.35);
+}
+html.light ::-webkit-scrollbar-thumb:hover,
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(178, 130, 18, 0.6);
+}
+
+/* Base and Card Backgrounds */
+html.light .bg-\[\#111622\],
+[data-theme="light"] .bg-\[\#111622\] {
+  background-color: #f8fafc !important;
+}
+html.light .bg-\[\#111622\]\/40,
+[data-theme="light"] .bg-\[\#111622\]\/40 {
+  background-color: rgba(241, 245, 249, 0.7) !important;
+}
+html.light .bg-\[\#111622\]\/60,
+[data-theme="light"] .bg-\[\#111622\]\/60 {
+  background-color: rgba(241, 245, 249, 0.8) !important;
+}
+html.light .bg-\[\#111622\]\/85,
+[data-theme="light"] .bg-\[\#111622\]\/85 {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+}
+html.light .bg-\[\#1A1D29\],
+[data-theme="light"] .bg-\[\#1A1D29\] {
+  background-color: #ffffff !important;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
+}
+html.light .bg-\[\#1A1D29\]\/60,
+[data-theme="light"] .bg-\[\#1A1D29\]\/60 {
+  background-color: rgba(255, 255, 255, 0.8) !important;
+}
+html.light .bg-\[\#1A1D29\]\/75,
+[data-theme="light"] .bg-\[\#1A1D29\]\/75 {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+}
+html.light .bg-\[\#1A1D29\]\/90,
+html.light .bg-\[\#1A1D29\]\/90,
+[data-theme="light"] .bg-\[\#1A1D29\]\/90 {
+  background-color: rgba(255, 255, 255, 0.95) !important;
+}
+html.light .bg-\[\#1A1D29\]\/95,
+[data-theme="light"] .bg-\[\#1A1D29\]\/95 {
+  background-color: rgba(255, 255, 255, 0.98) !important;
+}
+html.light .bg-\[\#161922\],
+html.light .bg-\[\#161B29\],
+[data-theme="light"] .bg-\[\#161922\],
+[data-theme="light"] .bg-\[\#161B29\] {
+  background-color: #ffffff !important;
+}
+html.light .bg-\[\#111622\]\/30,
+html.light .bg-\[\#111622\]\/50,
+[data-theme="light"] .bg-\[\#111622\]\/30,
+[data-theme="light"] .bg-\[\#111622\]\/50 {
+  background-color: rgba(241, 245, 249, 0.6) !important;
+}
+
+/* Secondary dark gray containers */
+html.light .bg-gray-800,
+html.light .bg-gray-850,
+html.light .bg-gray-900,
+html.light .bg-slate-900,
+html.light .bg-slate-950,
+[data-theme="light"] .bg-gray-800,
+[data-theme="light"] .bg-gray-850,
+[data-theme="light"] .bg-gray-900,
+[data-theme="light"] .bg-slate-900,
+[data-theme="light"] .bg-slate-950 {
+  background-color: #f1f5f9 !important;
+}
+
+/* Hover States in Light Mode */
+html.light .hover\:bg-\[\#111622\]:hover,
+[data-theme="light"] .hover\:bg-\[\#111622\]:hover {
+  background-color: #f1f5f9 !important;
+}
+html.light .hover\:bg-\[\#1A1D29\]:hover,
+[data-theme="light"] .hover\:bg-\[\#1A1D29\]:hover {
+  background-color: #f8fafc !important;
+}
+html.light .hover\:bg-gray-800:hover,
+[data-theme="light"] .hover\:bg-gray-800:hover {
+  background-color: #e2e8f0 !important;
+}
+
+/* Text Colors */
+html.light .text-white,
+[data-theme="light"] .text-white {
+  color: #0f172a !important;
+}
+html.light .text-gray-100,
+html.light .text-gray-200,
+[data-theme="light"] .text-gray-100,
+[data-theme="light"] .text-gray-200 {
+  color: #1e293b !important;
+}
+html.light .text-gray-300,
+[data-theme="light"] .text-gray-300 {
+  color: #334155 !important;
+}
+html.light .text-gray-400,
+[data-theme="light"] .text-gray-400 {
+  color: #475569 !important;
+}
+html.light .text-gray-500,
+[data-theme="light"] .text-gray-500 {
+  color: #64748b !important;
+}
+
+/* High Contrast Colored Text Accents in Light Mode */
+html.light .text-green-300,
+html.light .text-green-400,
+html.light .text-emerald-300,
+html.light .text-emerald-400,
+[data-theme="light"] .text-green-300,
+[data-theme="light"] .text-green-400,
+[data-theme="light"] .text-emerald-300,
+[data-theme="light"] .text-emerald-400 {
+  color: #15803d !important;
+}
+
+html.light .text-red-300,
+html.light .text-red-400,
+html.light .text-rose-300,
+html.light .text-rose-400,
+[data-theme="light"] .text-red-300,
+[data-theme="light"] .text-red-400,
+[data-theme="light"] .text-rose-300,
+[data-theme="light"] .text-rose-400 {
+  color: #b91c1c !important;
+}
+
+html.light .text-amber-300,
+html.light .text-amber-400,
+html.light .text-yellow-300,
+html.light .text-yellow-400,
+[data-theme="light"] .text-amber-300,
+[data-theme="light"] .text-amber-400,
+[data-theme="light"] .text-yellow-300,
+[data-theme="light"] .text-yellow-400 {
+  color: #b45309 !important;
+}
+
+html.light .text-purple-300,
+html.light .text-purple-400,
+[data-theme="light"] .text-purple-300,
+[data-theme="light"] .text-purple-400 {
+  color: #7e22ce !important;
+}
+
+html.light .text-blue-300,
+html.light .text-blue-400,
+[data-theme="light"] .text-blue-300,
+[data-theme="light"] .text-blue-400 {
+  color: #1d4ed8 !important;
+}
+
+/* Soft Alert and Status Badges in Light Mode */
+html.light [class*="bg-green-950"],
+html.light [class*="bg-green-900"],
+html.light [class*="bg-emerald-950"],
+html.light [class*="bg-emerald-900"],
+[data-theme="light"] [class*="bg-green-950"],
+[data-theme="light"] [class*="bg-green-900"],
+[data-theme="light"] [class*="bg-emerald-950"],
+[data-theme="light"] [class*="bg-emerald-900"] {
+  background-color: #ecfdf5 !important;
+  color: #065f46 !important;
+  border-color: #a7f3d0 !important;
+}
+
+html.light [class*="bg-red-950"],
+html.light [class*="bg-red-900"],
+html.light [class*="bg-rose-950"],
+html.light [class*="bg-rose-900"],
+[data-theme="light"] [class*="bg-red-950"],
+[data-theme="light"] [class*="bg-red-900"],
+[data-theme="light"] [class*="bg-rose-950"],
+[data-theme="light"] [class*="bg-rose-900"] {
+  background-color: #fef2f2 !important;
+  color: #991b1b !important;
+  border-color: #fecaca !important;
+}
+
+html.light [class*="bg-amber-950"],
+html.light [class*="bg-amber-900"],
+html.light [class*="bg-yellow-950"],
+html.light [class*="bg-yellow-900"],
+[data-theme="light"] [class*="bg-amber-950"],
+[data-theme="light"] [class*="bg-amber-900"],
+[data-theme="light"] [class*="bg-yellow-950"],
+[data-theme="light"] [class*="bg-yellow-900"] {
+  background-color: #fffbeb !important;
+  color: #92400e !important;
+  border-color: #fde68a !important;
+}
+
+html.light [class*="bg-orange-950"],
+html.light [class*="bg-orange-900"],
+[data-theme="light"] [class*="bg-orange-950"],
+[data-theme="light"] [class*="bg-orange-900"] {
+  background-color: #fff7ed !important;
+  color: #9a3412 !important;
+  border-color: #fed7aa !important;
+}
+
+html.light [class*="bg-purple-950"],
+html.light [class*="bg-purple-900"],
+[data-theme="light"] [class*="bg-purple-950"],
+[data-theme="light"] [class*="bg-purple-900"] {
+  background-color: #faf5ff !important;
+  color: #6b21a8 !important;
+  border-color: #e9d5ff !important;
+}
+
+html.light [class*="bg-blue-950"],
+html.light [class*="bg-blue-900"],
+[data-theme="light"] [class*="bg-blue-950"],
+[data-theme="light"] [class*="bg-blue-900"] {
+  background-color: #eff6ff !important;
+  color: #1e40af !important;
+  border-color: #bfdbfe !important;
+}
+
+/* Neutralize Dark Gradients in Light Mode */
+html.light [class*="from-[#1A1D29]"],
+html.light [class*="from-[#111622]"],
+html.light [class*="via-[#161B29]"],
+html.light [class*="via-[#1c2236]"],
+html.light [class*="via-[#241F1A]"],
+html.light [class*="to-[#121E33]"],
+html.light [class*="to-[#161d30]"],
+html.light [class*="to-[#161a2b]"],
+[data-theme="light"] [class*="from-[#1A1D29]"],
+[data-theme="light"] [class*="from-[#111622]"],
+[data-theme="light"] [class*="via-[#161B29]"],
+[data-theme="light"] [class*="via-[#1c2236]"],
+[data-theme="light"] [class*="via-[#241F1A]"],
+[data-theme="light"] [class*="to-[#121E33]"],
+[data-theme="light"] [class*="to-[#161d30]"],
+[data-theme="light"] [class*="to-[#161a2b]"] {
+  background-image: none !important;
+}
+
+/* Preserve White Text on Solid Status/Action Badges and Buttons */
+html.light .bg-red-500,
+html.light .bg-red-600,
+html.light .bg-red-700,
+html.light .bg-rose-600,
+html.light .bg-rose-700,
+html.light .bg-blue-600,
+html.light .bg-purple-600,
+html.light .bg-purple-700,
+html.light .bg-emerald-600,
+html.light .bg-emerald-700,
+html.light .bg-green-600,
+html.light .bg-green-700,
+html.light .bg-amber-600,
+html.light .bg-amber-700,
+[data-theme="light"] .bg-red-500,
+[data-theme="light"] .bg-red-600,
+[data-theme="light"] .bg-red-700,
+[data-theme="light"] .bg-rose-600,
+[data-theme="light"] .bg-rose-700,
+[data-theme="light"] .bg-blue-600,
+[data-theme="light"] .bg-purple-600,
+[data-theme="light"] .bg-purple-700,
+[data-theme="light"] .bg-emerald-600,
+[data-theme="light"] .bg-emerald-700,
+[data-theme="light"] .bg-green-600,
+[data-theme="light"] .bg-green-700,
+[data-theme="light"] .bg-amber-600,
+[data-theme="light"] .bg-amber-700 {
+  color: #ffffff !important;
+}
+html.light .bg-\[\#E2B042\],
+[data-theme="light"] .bg-\[\#E2B042\] {
+  color: #000000 !important;
+}
+
+/* Gold text contrast on light background */
+html.light .text-\[\#E2B042\],
+[data-theme="light"] .text-\[\#E2B042\] {
+  color: #b28212 !important;
+}
+
+html.light .text-gold-gradient,
+[data-theme="light"] .text-gold-gradient {
+  background: linear-gradient(135deg, #966e0e 0%, #b28212 50%, #d97706 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+/* Borders in Light Mode */
+html.light .border-gray-800,
+html.light .border-gray-700,
+html.light .border-gray-850,
+html.light .border-gray-900,
+html.light .border-gray-600,
+[data-theme="light"] .border-gray-800,
+[data-theme="light"] .border-gray-700,
+[data-theme="light"] .border-gray-850,
+[data-theme="light"] .border-gray-900,
+[data-theme="light"] .border-gray-600 {
+  border-color: #e2e8f0 !important;
+}
+html.light .border-\[\#E2B042\]\/20,
+[data-theme="light"] .border-\[\#E2B042\]\/20 {
+  border-color: rgba(178, 130, 18, 0.25) !important;
+}
+html.light .border-\[\#E2B042\]\/30,
+[data-theme="light"] .border-\[\#E2B042\]\/30 {
+  border-color: rgba(178, 130, 18, 0.35) !important;
+}
+html.light .border-\[\#E2B042\]\/40,
+[data-theme="light"] .border-\[\#E2B042\]\/40 {
+  border-color: rgba(178, 130, 18, 0.45) !important;
+}
+html.light .divide-gray-800 > :not([hidden]) ~ :not([hidden]),
+[data-theme="light"] .divide-gray-800 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+/* Form Inputs, Selects and Textareas */
+html.dark select,
+[data-theme="dark"] select {
+  color-scheme: dark;
+}
+html.dark select option,
+[data-theme="dark"] select option {
+  background-color: #121521 !important;
+  color: #ffffff !important;
+}
+
+html.light input:not([type="checkbox"]):not([type="radio"]),
+html.light select,
+html.light textarea,
+[data-theme="light"] input:not([type="checkbox"]):not([type="radio"]),
+[data-theme="light"] select,
+[data-theme="light"] textarea {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+  color-scheme: light;
+}
+html.light input::placeholder,
+html.light textarea::placeholder,
+[data-theme="light"] input::placeholder,
+[data-theme="light"] textarea::placeholder {
+  color: #94a3b8 !important;
+}
+html.light select option,
+[data-theme="light"] select option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+/* Monospace & Code Blocks */
+html.light .font-mono,
+[data-theme="light"] .font-mono {
+  color: #1e293b;
+}
+
+/* Modals & Backdrop */
+html.light .bg-black\/70,
+html.light .bg-black\/80,
+html.light .bg-black\/60,
+[data-theme="light"] .bg-black\/70,
+[data-theme="light"] .bg-black\/80,
+[data-theme="light"] .bg-black\/60 {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+/* ==========================================================================
+   PRINT LAYOUT OPTIMIZATIONS
+   ========================================================================== */
 @media print {
   body, html, .nebula-gradient, main, div {
     background: #ffffff !important;

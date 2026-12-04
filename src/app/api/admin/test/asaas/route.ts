@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createCustomer, createSubscription } from "@/lib/services/asaas";
+import { createCustomer, createSubscription, getAsaasApiKey, getAsaasApiUrl } from "@/lib/services/asaas";
 
 export async function POST() {
   try {
@@ -37,8 +37,10 @@ export async function POST() {
       }, { status: 500 });
     }
 
-    const isMock = !process.env.ASAAS_API_KEY;
-    const isProduction = process.env.ASAAS_API_URL?.includes("api.asaas.com");
+    const apiKey = getAsaasApiKey();
+    const apiUrl = getAsaasApiUrl();
+    const isMock = !apiKey;
+    const isProduction = apiUrl.includes("api.asaas.com");
     const mode = isMock 
       ? "Simulação (Chave de API ausente)" 
       : (isProduction ? "Asaas Produção" : "Asaas Sandbox");

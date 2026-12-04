@@ -2,9 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { sendDoubtSubmittedNotification, sendDoubtAnsweredNotification } from "@/lib/services/email";
 
+import { requireUser, isUserAdmin } from "@/lib/auth";
+
 export async function POST(req: NextRequest) {
+  const { user, error: authError } = await requireUser(req);
+  if (authError) return authError;
   try {
     const body = await req.json();
+    // Nunca confiar em papel/e-mail enviados pelo cliente
+    body.autor_role = isUserAdmin(user) ? "admin" : "creator";
+    body.autor_email = user.email || null;
     const {
       aula_id,
       autor_id,

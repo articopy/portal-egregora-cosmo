@@ -26,12 +26,16 @@ export function isEmailAdmin(email?: string): boolean {
 
 /**
  * Checks if an authenticated user object represents an administrator,
- * either by their email address or explicit metadata role.
+ * either by their email address, user_metadata role, or app_metadata role.
  */
 export function isUserAdmin(user: any): boolean {
   if (!user) return false;
   const email = user.email || "";
-  return isEmailAdmin(email) || user.user_metadata?.role === "admin";
+  return (
+    isEmailAdmin(email) ||
+    user.user_metadata?.role === "admin" ||
+    user.app_metadata?.role === "admin"
+  );
 }
 
 /**
@@ -71,4 +75,27 @@ export async function getAuthenticatedUser(request: Request) {
     console.error("Token verification failed in getAuthenticatedUser:", err);
     return null;
   }
+}
+
+/**
+ * Exige um usuário autenticado. Retorna `{ user }` ou `{ error }` (resposta 401 pronta).
+ */
+export async function requireUser(request: Request) {
+  const user = await getAuthenticatedUser(request);
+  if (!user) {
+    return { user: null, error: Response.json({ detail: "Não autenticado." }, { status: 401 }) };
+  }
+  return { user, error: null };
+}
+
+/**
+ * Exige um administrador autenticado. Retorna `{ user }` ou `{ error }` (401/403 pronto).
+ */
+export async function requireAdmin(request: Request) {
+  const { user, error } = await requireUser(request);
+  if (error) return { user: null, error };
+  if (!isUserAdmin(user)) {
+    return { user: null, error: Response.json({ detail: "Acesso restrito a administradores." }, { status: 403 }) };
+  }
+  return { user, error: null };
 }

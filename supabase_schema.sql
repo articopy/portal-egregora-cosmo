@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS public.condominos (
     pais VARCHAR(100) DEFAULT 'Brasil',
     boas_vindas_enviada BOOLEAN DEFAULT FALSE,
     boas_vindas_enviada_em TIMESTAMP WITH TIME ZONE,
+    drive_folder_url TEXT,
     data_onboarding TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
@@ -247,3 +248,109 @@ USING (bucket_id = 'treinamentos');
 CREATE POLICY "Allow public delete on treinamentos storage"
 ON storage.objects FOR DELETE
 USING (bucket_id = 'treinamentos');
+
+-- 8. Tabela de Editores (Prestadores Autônomos de Vídeo - Rota 2)
+CREATE TABLE IF NOT EXISTS public.editores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    telefone VARCHAR(50), -- DDD + número para wa.me
+    chave_pix VARCHAR(255),
+    valor_padrao DOUBLE PRECISION DEFAULT 80.00,
+    status VARCHAR(20) DEFAULT 'ativo', -- 'ativo', 'inativo'
+    observacoes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.editores ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all public read editores" ON public.editores FOR SELECT USING (true);
+CREATE POLICY "Allow all public insert editores" ON public.editores FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow all public update editores" ON public.editores FOR UPDATE USING (true);
+CREATE POLICY "Allow all public delete editores" ON public.editores FOR DELETE USING (true);
+
+-- 9. Tabela de Demandas / Esteira de Edição
+CREATE TABLE IF NOT EXISTS public.demandas_edicao (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    condomino_id UUID REFERENCES public.condominos(id) ON DELETE SET NULL,
+    editor_id UUID REFERENCES public.editores(id) ON DELETE SET NULL,
+    titulo VARCHAR(255) NOT NULL,
+    drive_folder_url TEXT NOT NULL,
+    prazo_estimado DATE,
+    valor DOUBLE PRECISION DEFAULT 80.00,
+    instrucoes TEXT,
+    status VARCHAR(50) DEFAULT 'BRUTOS_DISPONIVEIS', -- 'BRUTOS_DISPONIVEIS', 'EM_EDICAO', 'AJUSTES_REVISAO', 'PRONTO_PUBLICACAO', 'PUBLICADO'
+    check_transcricao BOOLEAN DEFAULT FALSE,
+    check_aprovado_criador BOOLEAN DEFAULT FALSE,
+    concluido_em TIMESTAMP WITH TIME ZONE,
+    mes_competencia VARCHAR(7) NOT NULL, -- Ex: '2026-09'
+    notificacao_email_enviada BOOLEAN DEFAULT FALSE,
+    notificacao_email_enviada_em TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.demandas_edicao ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all public read demandas_edicao" ON public.demandas_edicao FOR SELECT USING (true);
+CREATE POLICY "Allow all public insert demandas_edicao" ON public.demandas_edicao FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow all public update demandas_edicao" ON public.demandas_edicao FOR UPDATE USING (true);
+CREATE POLICY "Allow all public delete demandas_edicao" ON public.demandas_edicao FOR DELETE USING (true);
+
+-- 10. Tabela de Fechamentos Financeiros dos Editores
+CREATE TABLE IF NOT EXISTS public.fechamentos_editores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    editor_id UUID NOT NULL REFERENCES public.editores(id) ON DELETE CASCADE,
+    mes_competencia VARCHAR(7) NOT NULL, -- Ex: '2026-09'
+    qtd_videos INTEGER DEFAULT 0,
+    valor_total DOUBLE PRECISION DEFAULT 0,
+    status_pagamento VARCHAR(20) DEFAULT 'PENDENTE', -- 'PENDENTE', 'PAGO'
+    pago_em TIMESTAMP WITH TIME ZONE,
+    comprovante_url TEXT,
+    observacoes TEXT,
+    extrato_enviado_em TIMESTAMP WITH TIME ZONE,
+    transacao_id UUID REFERENCES public.transacoes_financeiras(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    UNIQUE(editor_id, mes_competencia)
+);
+
+ALTER TABLE public.fechamentos_editores ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all public read fechamentos_editores" ON public.fechamentos_editores FOR SELECT USING (true);
+CREATE POLICY "Allow all public insert fechamentos_editores" ON public.fechamentos_editores FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow all public update fechamentos_editores" ON public.fechamentos_editores FOR UPDATE USING (true);
+CREATE POLICY "Allow all public delete fechamentos_editores" ON public.fechamentos_editores FOR DELETE USING (true);
+
+-- 11. Tabela de Sócios / Diretoria (Notificações Executivas)
+CREATE TABLE IF NOT EXISTS public.socios (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    telefone VARCHAR(50),
+    ativo BOOLEAN DEFAULT TRUE,
+    notificar_email BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+ALTER TABLE public.socios ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all public read socios" ON public.socios FOR SELECT USING (true);
+CREATE POLICY "Allow all public insert socios" ON public.socios FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow all public update socios" ON public.socios FOR UPDATE USING (true);
+CREATE POLICY "Allow all public delete socios" ON public.socios FOR DELETE USING (true);
+
+-- 12. Tabela de Convites de Onboarding (Tokens de Convite Seguro)
+CREATE TABLE IF NOT EXISTS public.convites_onboarding (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    token VARCHAR(64) UNIQUE NOT NULL,
+    email VARCHAR(255),
+    nome_destinatario VARCHAR(255),
+    criado_por VARCHAR(255) NOT NULL,
+    usado BOOLEAN DEFAULT FALSE NOT NULL,
+    usado_em TIMESTAMP WITH TIME ZONE,
+    condomino_id UUID REFERENCES public.condominos(id) ON DELETE SET NULL,
+    expira_em TIMESTAMP WITH TIME ZONE NOT NULL,
+    criado_em TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_convites_onboarding_token ON public.convites_onboarding(token);
+ALTER TABLE public.convites_onboarding ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow public token validation" ON public.convites_onboarding FOR SELECT USING (true);
+CREATE POLICY "Allow authenticated manage convites" ON public.convites_onboarding FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+

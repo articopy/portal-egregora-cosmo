@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth';
 
 function parseISODurationToMinutes(isoDuration: string): number {
   if (!isoDuration) return 0;
@@ -30,6 +31,8 @@ function extractYouTubeId(url: string): string {
 }
 
 export async function POST(req: NextRequest) {
+  const { error: authError } = await requireUser(req);
+  if (authError) return authError;
   try {
     const { url, provider } = await req.json();
     if (!url) {

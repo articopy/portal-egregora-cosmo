@@ -1,15 +1,86 @@
 import { supabase } from "@/lib/supabase";
+import fs from "fs";
+import path from "path";
 
-const ASAAS_API_KEY = (process.env.ASAAS_API_KEY || "").trim();
-const ASAAS_API_URL = (process.env.ASAAS_API_URL || "https://sandbox.asaas.com/v3").trim();
+function readEnvVarFromFile(varName: string): string {
+  try {
+    const cwd = process.cwd();
+    const candidateFiles = [
+      path.join(cwd, ".env"),
+      path.join(cwd, ".env.production"),
+      path.join(cwd, ".env.local"),
+      path.join(cwd, "env.production"),
+      path.join(__dirname, ".env"),
+      path.join(__dirname, ".env.production"),
+      path.join(__dirname, "../../../.env"),
+      path.join(__dirname, "../../../.env.production"),
+    ];
+
+    for (const filePath of candidateFiles) {
+      if (fs.existsSync(filePath)) {
+        const content = fs.readFileSync(filePath, "utf8");
+        const match = content.match(new RegExp(`^${varName}\\s*=\\s*(.*)$`, "m"));
+        if (match && match[1]) {
+          let val = match[1].trim();
+          if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+            val = val.slice(1, -1);
+          }
+          if (val.startsWith("\\$")) {
+            val = val.substring(1);
+          }
+          if (val) return val;
+        }
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return "";
+}
+
+export function getAsaasApiKey(): string {
+  let key = (process.env.ASAAS_API_KEY || "").trim();
+  if (key.startsWith("\\$")) {
+    key = key.slice(1);
+  }
+  if (!key) {
+    key = readEnvVarFromFile("ASAAS_API_KEY");
+  }
+  return key;
+}
+
+export function getAsaasApiUrl(): string {
+  let url = (process.env.ASAAS_API_URL || "").trim();
+  if (!url) {
+    url = readEnvVarFromFile("ASAAS_API_URL");
+  }
+  if (!url) {
+    const key = getAsaasApiKey();
+    if (key && key.includes("prod")) {
+      return "https://api.asaas.com/v3";
+    }
+    return "https://sandbox.asaas.com/v3";
+  }
+  return url;
+}
 
 function generateMockId(prefix: string): string {
   const randomStr = Math.random().toString(36).substring(2, 12);
   return `${prefix}_${randomStr}`;
 }
 
+function getAsaasHeaders(apiKey: string): Record<string, string> {
+  return {
+    "access_token": apiKey,
+    "Content-Type": "application/json",
+    "User-Agent": "CosmoAlmaTV/1.0",
+  };
+}
+
 export async function createCustomer(nome: string, email: string, cnpjCpf: string, phone?: string): Promise<string> {
-  if (!ASAAS_API_KEY) {
+  const apiKey = getAsaasApiKey();
+  const apiUrl = getAsaasApiUrl();
+  if (!apiKey) {
     const mockId = generateMockId("cus");
     console.warn(`[Asaas Mock] Creating customer ${nome}. ID: ${mockId}`);
     return mockId;
@@ -18,12 +89,9 @@ export async function createCustomer(nome: string, email: string, cnpjCpf: strin
   const cleanCnpjCpf = cnpjCpf.replace(/\D/g, "");
   const cleanPhone = phone ? phone.replace(/\D/g, "") : undefined;
 
-  const response = await fetch(`${ASAAS_API_URL}/customers`, {
+  const response = await fetch(`${apiUrl}/customers`, {
     method: "POST",
-    headers: {
-      "access_token": ASAAS_API_KEY,
-      "Content-Type": "application/json",
-    },
+    headers: getAsaasHeaders(apiKey),
     body: JSON.stringify({
       name: nome,
       email: email,
@@ -44,7 +112,9 @@ export async function createCustomer(nome: string, email: string, cnpjCpf: strin
 }
 
 export async function createSubscription(customerId: string, value: number = 100.0): Promise<string> {
-  if (!ASAAS_API_KEY) {
+  const apiKey = getAsaasApiKey();
+  const apiUrl = getAsaasApiUrl();
+  if (!apiKey) {
     const mockId = generateMockId("sub");
     console.warn(`[Asaas Mock] Creating subscription of R$ ${value} for ${customerId}. ID: ${mockId}`);
     return mockId;
@@ -67,12 +137,9 @@ export async function createSubscription(customerId: string, value: number = 100
   const nextDue = new Date(year, month, 10);
   const formattedDueDate = nextDue.toISOString().split("T")[0];
 
-  const response = await fetch(`${ASAAS_API_URL}/subscriptions`, {
+  const response = await fetch(`${apiUrl}/subscriptions`, {
     method: "POST",
-    headers: {
-      "access_token": ASAAS_API_KEY,
-      "Content-Type": "application/json",
-    },
+    headers: getAsaasHeaders(apiKey),
     body: JSON.stringify({
       customer: customerId,
       billingType: "UNDEFINED", // Boleto + Pix
@@ -93,11 +160,13 @@ export async function createSubscription(customerId: string, value: number = 100
 }
 
 export async function getPendingPixQrCode(customerId: string): Promise<any> {
-  if (!ASAAS_API_KEY) {
+  const apiKey = getAsaasApiKey();
+  const apiUrl = getAsaasApiUrl();
+  if (!apiKey) {
     // Return mock data for local development if API key is not configured
     return {
       success: true,
-      encodedImage: "iVBORw0KGgoAAAANSUhEUgAAAcIAAAHCAQAAAABUY/ToAAADgUlEQVR4Xu2XQY4bSwxDe9f3v1GO1Ttn+EiVnQAfE+QvogXLdpeK4uMsSjYw1+sv14/rd+VPV8nvVsnv1v8in4t1q7ifrxfF60UR4cas7bhLbiWRx3H8NkjWeZKPu+ReUpKULwsRQuge5o0dd8nlpPdPVA9du3ifx1VyPynPb6UTD3ByS64mX3bi8ZXbrEqbxNOLu+RaUjce7x+84i75n69/TJ7FtbvD5pkgU1f/oJxVcimZLk+3/U32kpkYjUHCVZXcSwrjw+9wCtsH/hgKDvlNKLmPBDVsQm+s8Z1cET7c/k0ouZDUjgXhiR2JFBhMZyx0KrmV5GZlGuSxIUlUg7z5kkvJNIxTCaDrOCe+A51Xciv5uO2JiB0tNvc4qhm15FJSzktTMKbj/wxxLjNDRMmtpP2WUYfNt3tSFDD0ld+EkhtJxCS4DyLXLV/GwUJiSu4lZTpvB+Tbjl+obv8I/KGSS0lfLAFuaRLkTuGS7kktuZu8fPGXBkEwgqmYeXKiLrmWZPcdG3Yx9k9GT+yPf6lLLiQfLty4auH+GIwXSpvet2eo5E7yVpN9Ws7i7Zkg1UcllNxL0vMCES01UhitYyu5mMT3wivJ8NGYCJu9WS+5lZy+yedMhL7bT77gqmi6UkDJpSQ3nVt/JQcx04Ex44DmreRSUhLrTdo8moQ8o+kPlVxKSgiE27UIGdxF9VMdfUquJS3HildSPs5TP4hjS+4lx5EQVeqGPTQ9hkZ/ouRSEtOczZhDQZxkVVJ1KrmUFDP6RKj/BV26/Ag5T3DJraSIKzZ1CDCrxpzfEGEl95KUah6/bQkMY574kotJcdKAPuYAwBXANN0uuZWU53GfJ54MAQFhVCjOx5JrSaky2a49H3IMjX/moORi8tjVyDRkEiaMDg075j+dkgvJwLQuFfk4wxGxJfKeGSq5j3QlVbfsY1KwiUaOoIMnoeRC0nf760NJ3PxBSfW8sJXcSrr4sOJBwnWl/ZCI4T1DJfeRx6GG3mcmmIFBpqPWPb/xJTeSrMfaI7NPuX0AHch2RMm1pIS5X5p2BlFOwpQ3wSX3klQ89RhTDryU40gb9EdKriW5+GkengnRGKiCjoZccj+pR/qC9XBtdHi3S+4nx40N2nC6atwzKCXXkq+4DYsH004qfWcZ07PkVlIaHt55yZsiJRsYYsml5F+ukt+tkt+tf0L+BAFSHclfXFvoAAAAAElFTkSuQmCC",
+      encodedImage: "iVBORw0KGgoAAAANSUhEUgAAAcIAAAHCAQAAAABUY/ToAAADgUlEQVR4Xu2XQY4bSwxDe9f3v1GO1Ttn+EiVnQAfE+QvogXLdpeK4uMsSjYw1+sv14/rd+VPV8nvVsnv1v8in4t1q7ifrxfF60UR4cas7bhLbiWRx3H8NkjWeZKPu+ReUpKULwsRQuge5o0dd8nlpPdPVA9du3ifx1VyPynPb6UTD3ByS64mX3bi8ZXbrEqbxNOLu+RaUjce7x+84i75n69/TJ7FtbvD5pkgU1f/oJxVcimZLk+3/U32kpkYjUHCVZXcSwrjw+9wCtsH/hgKDvlNKLmPBDVsQm+s8Z1cET7c/k0ouZDUjgXhiR2JFBhMZyx0KrmV5GZlGuSxIUlUg7z5kkvJNIxTCaDrOCe+A51Xciv5uO2JiB0tNvc4qhm15FJSzktTMKbj/wxxLjNDRMmtpP2WUYfNt3tSFDD0ld+EkhtJxCS4DyLXLV/GwUJiSu4lZTpvB+Tbjl+obv8I/KGSS0lfLAFuaRLkTuGS7kktuZu8fPGXBkEwgqmYeXKiLrmWZPcdG3Yx9k9GT+yPf6lLLiQfLty4auH+GIwXSpvet2eo5E7yVpN9Ws7i7Zkg1UcllNxL0vMCES01UhitYyu5mMT3wivJ8NGYCJu9WS+5lZy+yedMhL7bT77gqmi6UkDJpSQ3nVt/JQcx04Ex44DmreRSUhLrTdo8moQ8o+kPlVxKSgiE27UIGdxF9VMdfUquJS3HildSPs5TP4hjS+4lx5EQVeqGPTQ9hkZ/ouRSEtOczZhDQZxkVVJ1KrmUFDP6RKj/BV26/Ag5T3DJraSIKzZ1CDCrxpzfEGEl95KUah6/bQkMY574kotJcdKAPuYAwBXANN0uuZWU53GfJ54MAQFhVCjOx5JrSaky2a49H3IMjX/moORi8tjVyDRkEiaMDg075j+dkgvJwLQuFfk4wxGxJfKeGSq5j3QlVbfsY1KwiUaOoIMnoeRC0nf760NJ3PxBSfW8sJXcSrr4sOJBwnWl/ZCI4T1DJfeRx6GG3mcmmIFBpqPWPb/xJTeSrMfaI7NPuuX0AHch2RMm1pIS5X5p2BlFOwpQ3wSX3klQ89RhTDryU40gb9EdKriW5+GkengnRGKiCjoZccj+pR/qC9XBtdHi3S+4nx40N2nC6atwzKCXXkq+4DYsH004qfWcZ07PkVlIaHt55yZsiJRsYYsml5F+ukt+tkt+tf0L+BAFSHclfXFvoAAAAAElFTkSuQmCC",
       payload: "00020101021226800014br.gov.bcb.pix2558pix.asaas.com/qr/cobv/mocked-pix-payload-for-development-purposes-only-630460D9",
       dueDate: "2026-07-10",
       value: 100.0,
@@ -107,12 +176,9 @@ export async function getPendingPixQrCode(customerId: string): Promise<any> {
   }
 
   try {
-    const paymentsRes = await fetch(`${ASAAS_API_URL}/payments?customer=${customerId}&status=PENDING`, {
+    const paymentsRes = await fetch(`${apiUrl}/payments?customer=${customerId}&status=PENDING`, {
       method: "GET",
-      headers: {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json",
-      },
+      headers: getAsaasHeaders(apiKey),
     });
 
     if (!paymentsRes.ok) {
@@ -128,12 +194,9 @@ export async function getPendingPixQrCode(customerId: string): Promise<any> {
       return { success: false, detail: "Nenhum pagamento pendente encontrado no Asaas." };
     }
 
-    const qrRes = await fetch(`${ASAAS_API_URL}/payments/${pendingPayment.id}/pixQrCode`, {
+    const qrRes = await fetch(`${apiUrl}/payments/${pendingPayment.id}/pixQrCode`, {
       method: "GET",
-      headers: {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json",
-      },
+      headers: getAsaasHeaders(apiKey),
     });
 
     if (!qrRes.ok) {
@@ -159,16 +222,15 @@ export async function getPendingPixQrCode(customerId: string): Promise<any> {
 }
 
 export async function checkPaymentStatus(customerId: string): Promise<boolean> {
-  if (!ASAAS_API_KEY) {
+  const apiKey = getAsaasApiKey();
+  const apiUrl = getAsaasApiUrl();
+  if (!apiKey) {
     return false;
   }
   try {
-    const response = await fetch(`${ASAAS_API_URL}/payments?customer=${customerId}`, {
+    const response = await fetch(`${apiUrl}/payments?customer=${customerId}`, {
       method: "GET",
-      headers: {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json",
-      },
+      headers: getAsaasHeaders(apiKey),
     });
     if (response.ok) {
       const data = await response.json();
@@ -189,7 +251,9 @@ export async function getAsaasBalance(): Promise<{
   blockedAmount?: number;
   isMock: boolean;
 }> {
-  if (!ASAAS_API_KEY) {
+  const apiKey = getAsaasApiKey();
+  const apiUrl = getAsaasApiUrl();
+  if (!apiKey) {
     return {
       success: true,
       balance: 15420.50,
@@ -200,12 +264,9 @@ export async function getAsaasBalance(): Promise<{
   }
 
   try {
-    const res = await fetch(`${ASAAS_API_URL}/finance/balance`, {
+    const res = await fetch(`${apiUrl}/finance/balance`, {
       method: "GET",
-      headers: {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json",
-      },
+      headers: getAsaasHeaders(apiKey),
     });
 
     if (!res.ok) {
@@ -229,7 +290,9 @@ export async function getAsaasBalance(): Promise<{
 }
 
 export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<{ success: boolean; importedCount: number; message: string }> {
-  if (!ASAAS_API_KEY) {
+  const apiKey = getAsaasApiKey();
+  const apiUrl = getAsaasApiUrl();
+  if (!apiKey) {
     return { success: false, importedCount: 0, message: "Chave de API do Asaas (ASAAS_API_KEY) não configurada." };
   }
 
@@ -249,8 +312,8 @@ export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<
     // 2. Buscar clientes no Asaas para mapeamento adicional de nomes caso necessário
     const customerNameMap = new Map<string, string>();
     try {
-      const cusRes = await fetch(`${ASAAS_API_URL}/customers?limit=100`, {
-        headers: { "access_token": ASAAS_API_KEY, "Content-Type": "application/json" }
+      const cusRes = await fetch(`${apiUrl}/customers?limit=100`, {
+        headers: getAsaasHeaders(apiKey),
       });
       if (cusRes.ok) {
         const cusData = await cusRes.json();
@@ -261,12 +324,9 @@ export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<
     } catch (e) {}
 
     // 3. Buscar pagamentos/cobranças no Asaas (Fonte Oficial da Cota Condominial)
-    const paymentsRes = await fetch(`${ASAAS_API_URL}/payments?limit=100`, {
+    const paymentsRes = await fetch(`${apiUrl}/payments?limit=100`, {
       method: "GET",
-      headers: {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json",
-      },
+      headers: getAsaasHeaders(apiKey),
     });
 
     if (paymentsRes.ok) {
@@ -370,12 +430,9 @@ export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<
     }
 
     // 4. Buscar extrato de despesas reais / transferências Pix no Asaas
-    const finRes = await fetch(`${ASAAS_API_URL}/financialTransactions?limit=100`, {
+    const finRes = await fetch(`${apiUrl}/financialTransactions?limit=100`, {
       method: "GET",
-      headers: {
-        "access_token": ASAAS_API_KEY,
-        "Content-Type": "application/json",
-      },
+      headers: getAsaasHeaders(apiKey),
     });
 
     if (finRes.ok) {

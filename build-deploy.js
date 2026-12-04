@@ -12,7 +12,11 @@ function log(msg) {
 
 function deleteFolderRecursive(directoryPath) {
   if (fs.existsSync(directoryPath)) {
-    fs.rmSync(directoryPath, { recursive: true, force: true });
+    try {
+      fs.rmSync(directoryPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    } catch (e) {
+      log(`Aviso ao remover pasta ${directoryPath}: ${e.message}`);
+    }
   }
 }
 
@@ -115,11 +119,13 @@ try {
     fs.copyFileSync(path.join(ROOT_DIR, "package-lock.json"), path.join(DEPLOY_DIR, "package-lock.json"));
   }
 
-  // Copiar .env.production para deploy/.env se existir
+  // Copiar .env.production para deploy/.env, deploy/.env.production e deploy/env.production se existir
   const envProductionPath = path.join(ROOT_DIR, ".env.production");
   if (fs.existsSync(envProductionPath)) {
-    log("Copiando .env.production para deploy/.env...");
+    log("Copiando .env.production para deploy/.env, .env.production e env.production...");
     fs.copyFileSync(envProductionPath, path.join(DEPLOY_DIR, ".env"));
+    fs.copyFileSync(envProductionPath, path.join(DEPLOY_DIR, ".env.production"));
+    fs.copyFileSync(envProductionPath, path.join(DEPLOY_DIR, "env.production"));
   }
 
   // 4. Criar o arquivo server.js personalizado na raiz do deploy
@@ -180,6 +186,42 @@ console.log('Node Version:', process.version);
 console.log('Platform:', process.platform);
 console.log('Working Directory:', __dirname);
 console.log('PORT env:', process.env.PORT);
+
+// Carregar variáveis de ambiente explicitamente do .env para o runtime do Passenger
+try {
+  const { loadEnvConfig } = require('@next/env');
+  loadEnvConfig(__dirname);
+} catch (e) {}
+
+const envCandidates = ['.env', '.env.production', 'env.production', '.env.local'];
+for (const envName of envCandidates) {
+  const envFilePath = path.join(__dirname, envName);
+  if (fs.existsSync(envFilePath)) {
+    try {
+      const fileData = fs.readFileSync(envFilePath, 'utf8');
+      fileData.split(/\\r?\\n/).forEach(line => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) return;
+        const eq = trimmed.indexOf('=');
+        if (eq > 0) {
+          const k = trimmed.substring(0, eq).trim();
+          let v = trimmed.substring(eq + 1).trim();
+          if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+            v = v.slice(1, -1);
+          }
+          if (v.startsWith('\\\\$')) {
+            v = v.substring(1);
+          }
+          if (!process.env[k]) {
+            process.env[k] = v;
+          }
+        }
+      });
+      console.log('[Server] Variaveis carregadas de ' + envName);
+    } catch (e) {}
+  }
+}
+console.log('ASAAS_API_KEY status:', process.env.ASAAS_API_KEY ? 'OK (' + process.env.ASAAS_API_KEY.substring(0, 10) + '...)' : 'NAO ENCONTRADA');
 
 // Verificação de segurança de dependências
 if (!fs.existsSync(path.join(__dirname, 'node_modules', 'next'))) {

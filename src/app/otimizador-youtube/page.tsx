@@ -1,15 +1,27 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
 import styles from './otimizador.module.css';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
-interface Project {
+interface CreatorDna {
+  nome_programa?: string;
+  nicho?: string;
+  tom_de_voz?: string;
+  pilares?: string[];
+  publico_alvo?: string;
+  linhas_vermelhas?: string;
+  logo_url?: string;
+}
+
+interface Condomino {
   id: string;
-  name?: string;
-  created_at?: string;
-  updated_at?: string;
+  nome_comercial: string;
+  email?: string;
+  perfil_editorial?: CreatorDna | null;
+  youtube_id?: string;
 }
 
 interface TokenStats {
@@ -22,8 +34,146 @@ interface Outputs {
   titles: string;
   description: string;
   tags: string;
-  thumbnail: string;
+  thumbnail_concept: string;
+  shopping: string;
+  comment: string;
   [key: string]: string;
+}
+
+interface NanoImage {
+  id: string;
+  title: string;
+  dataUrl: string;
+  rawUrl?: string;
+  mimeType?: string;
+}
+
+type LogoPosition = 'top_left' | 'top_right' | 'top_center' | 'bottom_left' | 'bottom_center' | 'bottom_right';
+
+// Helper de Coordenadas para posições em proporção 16:9 (1280x720)
+function getLogoCoordinates(
+  pos: LogoPosition,
+  w: number,
+  h: number,
+  padX = 36,
+  padY = 36
+) {
+  let x = padX;
+  let y = padY;
+  switch (pos) {
+    case 'top_left':
+      x = padX;
+      y = padY;
+      break;
+    case 'top_right':
+      x = 1280 - w - padX;
+      y = padY;
+      break;
+    case 'top_center':
+      x = (1280 - w) / 2;
+      y = padY;
+      break;
+    case 'bottom_left':
+      x = padX;
+      y = 720 - h - padY;
+      break;
+    case 'bottom_center':
+      x = (1280 - w) / 2;
+      y = 720 - h - padY;
+      break;
+    case 'bottom_right':
+      x = 1280 - w - padX;
+      // Resguardo extra para não cobrir o marcador de tempo preto do YouTube (10:24)
+      y = 720 - h - (padY + 45);
+      break;
+  }
+  return { x, y };
+}
+
+// Helper: Compositor de Alta Definição (1280x720) com as 2 marcas (Cosmo Alma TV + Criador)
+async function composeThumbnailWithBranding(
+  baseImageUrl: string,
+  cosmoLogoUrl: string,
+  creatorLogoUrl?: string,
+  config?: {
+    applyCosmo?: boolean;
+    applyCreator?: boolean;
+    cosmoPos?: LogoPosition;
+    creatorPos?: LogoPosition;
+    cosmoWidth?: number;
+    creatorWidth?: number;
+  }
+): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(baseImageUrl);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 1280;
+    canvas.height = 720;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return resolve(baseImageUrl);
+
+    const baseImg = new Image();
+    baseImg.crossOrigin = 'anonymous';
+
+    baseImg.onload = async () => {
+      // 1. Desenha a thumbnail da IA ocupando 1280x720
+      ctx.drawImage(baseImg, 0, 0, 1280, 720);
+
+      const loadImg = (src: string): Promise<HTMLImageElement | null> => {
+        return new Promise((res) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => res(img);
+          img.onerror = () => res(null);
+          img.src = src;
+        });
+      };
+
+      // 2. Marca 1: Chancela Institucional da Cosmo Alma TV
+      if (config?.applyCosmo !== false && cosmoLogoUrl) {
+        const cosmoImg = await loadImg(cosmoLogoUrl);
+        if (cosmoImg && cosmoImg.width > 0) {
+          const targetW = config?.cosmoWidth || 160;
+          const targetH = (cosmoImg.height / cosmoImg.width) * targetW;
+          const pos = config?.cosmoPos || 'top_right';
+          const { x, y } = getLogoCoordinates(pos, targetW, targetH);
+
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+          ctx.shadowBlur = 14;
+          ctx.shadowOffsetX = 0;
+          ctx.shadowOffsetY = 2;
+          ctx.drawImage(cosmoImg, x, y, targetW, targetH);
+          ctx.restore();
+        }
+      }
+
+      // 3. Marca 2: Selo Autoral do Programa / Criador (Pode ser o DOBRO da logo do canal)
+      if (config?.applyCreator !== false && creatorLogoUrl) {
+        const creatorImg = await loadImg(creatorLogoUrl);
+        if (creatorImg && creatorImg.width > 0) {
+          const targetW = config?.creatorWidth || 320; // Default: o dobro da logo da Cosmo Alma TV!
+          const targetH = (creatorImg.height / creatorImg.width) * targetW;
+          const pos = config?.creatorPos || 'top_left';
+          const { x, y } = getLogoCoordinates(pos, targetW, targetH);
+
+          ctx.save();
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+          ctx.shadowBlur = 16;
+          ctx.shadowOffsetX = 0;
+          ctx.shadowOffsetY = 3;
+          ctx.drawImage(creatorImg, x, y, targetW, targetH);
+          ctx.restore();
+        }
+      }
+
+      resolve(canvas.toDataURL('image/png'));
+    };
+
+    baseImg.onerror = () => resolve(baseImageUrl);
+    baseImg.src = baseImageUrl;
+  });
 }
 
 export default function OtimizadorPage() {
@@ -34,39 +184,69 @@ export default function OtimizadorPage() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
   // Chaves de API
-  const [descriptKey, setDescriptKey] = useState<string>('');
   const [geminiKey, setGeminiKey] = useState<string>('');
-  const [serverHasDescriptKey, setServerHasDescriptKey] = useState<boolean>(false);
   const [serverHasGeminiKey, setServerHasGeminiKey] = useState<boolean>(false);
   const [showConfig, setShowConfig] = useState<boolean>(false);
 
-  // Projetos & Transcrição
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [activeProject, setActiveProject] = useState<Project | null>(null);
+  // Criadores (DNA Editorial)
+  const [creators, setCreators] = useState<Condomino[]>([]);
+  const [selectedCreatorId, setSelectedCreatorId] = useState<string>('');
+  const [isLoadingCreators, setIsLoadingCreators] = useState<boolean>(false);
+
+  // Entradas de Conteúdo (Substituindo o Descript)
   const [transcript, setTranscript] = useState<string>('');
-  const [cleanedTranscript, setCleanedTranscript] = useState<string>('');
+  const [fileName, setFileName] = useState<string>('');
+  const [promoContent, setPromoContent] = useState<string>('');
   const [referenceUrls, setReferenceUrls] = useState<string>('');
-  
-  // Loadings
-  const [isLoadingProjects, setIsLoadingProjects] = useState<boolean>(false);
-  const [isLoadingTranscript, setIsLoadingTranscript] = useState<boolean>(false);
-  const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  
-  // Configurações de Otimização & Geração
-  const [selectedModel, setSelectedModel] = useState<string>('gemini-2.5-flash');
-  const [stripSpeakers, setStripSpeakers] = useState<boolean>(false);
+
+  // Modelo PNG de Thumbnail da Playlist
+  const [thumbnailRefUrl, setThumbnailRefUrl] = useState<string>('');
+  const [thumbnailRefName, setThumbnailRefName] = useState<string>('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const thumbInputRef = useRef<HTMLInputElement>(null);
+  const extraRefInputRef = useRef<HTMLInputElement>(null);
+  const creatorLogoInputRef = useRef<HTMLInputElement>(null);
+
+  // Co-Branding: As 2 Marcas com Controle de Tamanho e Múltiplos Posicionamentos
+  const [applyCosmoLogo, setApplyCosmoLogo] = useState<boolean>(true);
+  const [cosmoLogoPos, setCosmoLogoPos] = useState<LogoPosition>('top_right');
+  const [cosmoLogoWidth, setCosmoLogoWidth] = useState<number>(160);
+
+  const [applyCreatorLogo, setApplyCreatorLogo] = useState<boolean>(true);
+  const [creatorLogoPos, setCreatorLogoPos] = useState<LogoPosition>('top_left');
+  const [creatorLogoWidth, setCreatorLogoWidth] = useState<number>(320); // O DOBRO do canal por padrão (320px vs 160px)
+  const [creatorLogoUrl, setCreatorLogoUrl] = useState<string>('');
+  const [creatorLogoName, setCreatorLogoName] = useState<string>('');
+
+  // Opções de Processamento & Geração
   const [stripTimecodes, setStripTimecodes] = useState<boolean>(true);
+  const [selectedModel, setSelectedModel] = useState<string>('gemini-2.5-flash');
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>('titles');
 
-  // Outputs do Gemini (editáveis)
+  // Outputs do Criador de Parâmetros
   const [outputs, setOutputs] = useState<Outputs>({
     titles: '',
     description: '',
     tags: '',
-    thumbnail: ''
+    thumbnail_concept: '',
+    shopping: '',
+    comment: ''
   });
 
-  // Métricas de Tokens (Sessão Atual)
+  // Estados do Gerador Nano Banana (Imagen 3)
+  const [nanoTitle, setNanoTitle] = useState<string>('UMA CARTA DE 1959 GANHOU VIDA...');
+  const [nanoStyle, setNanoStyle] = useState<string>('talking_head');
+  const [nanoPrompt, setNanoPrompt] = useState<string>(
+    'Dramatic YouTube thumbnail, presenter with intense curious expression holding an antique yellowed 1959 letter, glowing mystical cosmic artifacts, dark dramatic lighting with golden highlights, 8k resolution, cinematic atmosphere.'
+  );
+  const [extraRefImages, setExtraRefImages] = useState<string[]>([]);
+  const [isGeneratingNano, setIsGeneratingNano] = useState<boolean>(false);
+  const [rawNanoImages, setRawNanoImages] = useState<NanoImage[]>([]);
+  const [nanoImages, setNanoImages] = useState<NanoImage[]>([]);
+  const [showNanoBanana, setShowNanoBanana] = useState<boolean>(true);
+
+  // Métricas de Tokens
   const [sessionTokens, setSessionTokens] = useState<TokenStats>({
     prompt: 0,
     completion: 0,
@@ -76,12 +256,11 @@ export default function OtimizadorPage() {
   // Notificações
   const [toastMsg, setToastMsg] = useState<string>('');
 
-  // 1. Validar autenticação de Administrador no carregamento e buscar chaves do servidor
+  // 1. Validar autenticação de Administrador e buscar chaves
   useEffect(() => {
     async function checkAuth() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
-        // Redireciona para o login do portal caso não haja sessão
         router.push('/login');
         return;
       }
@@ -108,206 +287,559 @@ export default function OtimizadorPage() {
         setTimeout(() => router.push('/'), 2500);
       } else {
         setIsAdmin(true);
-        // Buscar status das chaves configuradas no servidor
         try {
           const res = await fetch('/api/configs/keys-status', {
-            headers: {
-              'Authorization': `Bearer ${token}`
-            }
+            headers: { 'Authorization': `Bearer ${token}` }
           });
           if (res.ok) {
             const keysStatus = await res.json();
-            setServerHasDescriptKey(!!keysStatus.hasDescriptKey);
             setServerHasGeminiKey(!!keysStatus.hasGeminiKey);
           }
         } catch (err) {
-          console.error('Erro ao verificar status das chaves no servidor:', err);
+          console.error('Erro ao verificar status das chaves:', err);
         }
+
+        fetchCreators();
       }
     }
     checkAuth();
   }, [router]);
 
-  // 2. Carregar chaves locais após validação do Admin
+  // 2. Carregar chaves locais do Gemini
   useEffect(() => {
     if (isAdmin === true && typeof window !== 'undefined') {
-      const savedDescript = localStorage.getItem('cosmoalma_descript_key') || '';
       const savedGemini = localStorage.getItem('cosmoalma_gemini_key') || '';
-      setDescriptKey(savedDescript);
       setGeminiKey(savedGemini);
 
-      if (!savedDescript && !savedGemini && !serverHasDescriptKey && !serverHasGeminiKey) {
+      if (!savedGemini && !serverHasGeminiKey) {
         setShowConfig(true);
       }
     }
-  }, [isAdmin, serverHasDescriptKey, serverHasGeminiKey]);
+  }, [isAdmin, serverHasGeminiKey]);
 
-  // 3. Buscar projetos automaticamente quando a chave do Descript estiver definida localmente ou no servidor
-  useEffect(() => {
-    if (isAdmin === true && (descriptKey || serverHasDescriptKey)) {
-      fetchProjects();
+  // 3. Buscar Condôminos / Criadores no Supabase
+  const fetchCreators = async () => {
+    setIsLoadingCreators(true);
+    try {
+      const { data, error } = await supabase
+        .from('condominos')
+        .select('id, nome_comercial, email, perfil_editorial, youtube_id')
+        .order('nome_comercial', { ascending: true });
+
+      if (!error && data) {
+        setCreators(data);
+      }
+    } catch (err) {
+      console.error('Erro ao carregar criadores:', err);
+    } finally {
+      setIsLoadingCreators(false);
     }
-  }, [descriptKey, serverHasDescriptKey, isAdmin]);
-
-  const handleSaveKeys = (e: React.FormEvent) => {
-    e.preventDefault();
-    localStorage.setItem('cosmoalma_descript_key', descriptKey);
-    localStorage.setItem('cosmoalma_gemini_key', geminiKey);
-    showToast('Configurações salvas com sucesso!');
-    setShowConfig(false);
-    fetchProjects();
   };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3000);
+    setTimeout(() => setToastMsg(''), 3500);
   };
 
-  // Buscar Projetos do Descript
-  const fetchProjects = async () => {
-    setIsLoadingProjects(true);
-    try {
-      const headers: HeadersInit = {
-        'Authorization': `Bearer ${sessionToken}`
-      };
-      if (descriptKey) {
-        headers['x-descript-api-key'] = descriptKey;
-      }
+  const handleSaveKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    localStorage.setItem('cosmoalma_gemini_key', geminiKey);
+    showToast('Chave de API do Gemini salva com sucesso!');
+    setShowConfig(false);
+  };
 
-      const res = await fetch('/api/descript/projects', { headers });
-      const data = await res.json();
-      if (res.ok) {
-        const list = Array.isArray(data) ? data : (data.projects || data.data || []);
-        setProjects(list);
-      } else {
-        showToast(`Erro ao carregar projetos: ${data.error || 'Verifique as credenciais.'}`);
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('Erro de rede ao carregar projetos.');
-    } finally {
-      setIsLoadingProjects(false);
+  // Leitura de arquivo TXT com FileReader
+  const handleTxtFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.txt')) {
+      showToast('Por favor, selecione um arquivo de texto (.txt).');
+      return;
     }
-  };
 
-  // Buscar transcrição do projeto selecionado
-  const handleSelectProject = async (project: Project) => {
-    setActiveProject(project);
-    setTranscript('');
-    setCleanedTranscript('');
-    setOutputs({ titles: '', description: '', tags: '', thumbnail: '' });
-    
-    setIsLoadingTranscript(true);
-    try {
-      const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${sessionToken}`
-      };
-      if (descriptKey) {
-        headers['x-descript-api-key'] = descriptKey;
+    setFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result as string;
+      if (content) {
+        setTranscript(content);
+        showToast(`Arquivo "${file.name}" carregado com sucesso!`);
       }
-
-      const res = await fetch('/api/descript/export-transcript', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          projectId: project.id,
-          format: 'txt',
-          includeSpeakerLabels: stripSpeakers ? 'none' : 'changes'
-        })
-      });
-      
-      if (res.ok) {
-        const text = await res.text();
-        setTranscript(text);
-        processTranscript(text);
-      } else {
-        const errData = await res.json();
-        showToast(`Erro ao obter transcrito: ${errData.error || 'Verifique o projeto.'}`);
-      }
-    } catch (err) {
-      console.error(err);
-      showToast('Erro de rede ao buscar transcrição.');
-    } finally {
-      setIsLoadingTranscript(false);
-    }
+    };
+    reader.onerror = () => {
+      showToast('Erro ao ler o arquivo selecionado.');
+    };
+    reader.readAsText(file);
   };
 
-  // Processa o transcrito com base nos filtros
-  const processTranscript = (rawText: string) => {
-    let processed = rawText;
-    if (stripTimecodes) {
-      processed = processed.replace(/\[\d{2}:\d{2}(:\d{2})?\]\s*/g, '');
+  // Upload do Modelo PNG da Thumbnail da Playlist
+  const handleThumbnailUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showToast('Por favor, selecione uma imagem válida (PNG/JPG).');
+      return;
     }
-    setCleanedTranscript(processed);
+
+    setThumbnailRefName(file.name);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      setThumbnailRefUrl(result);
+      showToast('Modelo de thumbnail PNG carregado como referência!');
+    };
+    reader.readAsDataURL(file);
   };
 
+  const selectedCreator = creators.find(c => c.id === selectedCreatorId);
+
+  // Recomposição de todas as thumbnails com as duas marcas
+  const recomposeThumbnails = useCallback(async (baseImages: NanoImage[]) => {
+    if (!baseImages || baseImages.length === 0) return;
+
+    const cosmoLogo = '/logo.png';
+    const updatedImages = await Promise.all(
+      baseImages.map(async (img) => {
+        const sourceUrl = img.rawUrl || img.dataUrl;
+        const brandedUrl = await composeThumbnailWithBranding(
+          sourceUrl,
+          cosmoLogo,
+          creatorLogoUrl,
+          {
+            applyCosmo: applyCosmoLogo,
+            applyCreator: applyCreatorLogo,
+            cosmoPos: cosmoLogoPos,
+            creatorPos: creatorLogoPos,
+            cosmoWidth: cosmoLogoWidth,
+            creatorWidth: creatorLogoWidth
+          }
+        );
+        return {
+          ...img,
+          rawUrl: sourceUrl,
+          dataUrl: brandedUrl
+        };
+      })
+    );
+    setNanoImages(updatedImages);
+  }, [applyCosmoLogo, cosmoLogoPos, cosmoLogoWidth, applyCreatorLogo, creatorLogoPos, creatorLogoWidth, creatorLogoUrl]);
+
+  // Disparar recomposição quando opções de branding mudarem
   useEffect(() => {
-    processTranscript(transcript);
-  }, [stripSpeakers, stripTimecodes, transcript]);
+    if (rawNanoImages.length > 0) {
+      recomposeThumbnails(rawNanoImages);
+    }
+  }, [applyCosmoLogo, cosmoLogoPos, cosmoLogoWidth, applyCreatorLogo, creatorLogoPos, creatorLogoWidth, creatorLogoUrl, rawNanoImages, recomposeThumbnails]);
 
-  // Chamada de geração para o Gemini
+  // Ao selecionar um criador, carrega a logo do perfil dele ou do cache local se houver
+  useEffect(() => {
+    if (!selectedCreator) {
+      setCreatorLogoUrl('');
+      setCreatorLogoName('');
+      return;
+    }
+
+    const savedLogo = 
+      selectedCreator.perfil_editorial?.logo_url || 
+      (typeof window !== 'undefined' ? localStorage.getItem(`creator_logo_${selectedCreator.id}`) : '') || 
+      '';
+
+    if (savedLogo) {
+      setCreatorLogoUrl(savedLogo);
+      setCreatorLogoName(`Logo ${selectedCreator.nome_comercial}`);
+    } else {
+      setCreatorLogoUrl('');
+      setCreatorLogoName('');
+    }
+  }, [selectedCreator]);
+
+  // Fixar a marca carregada como padrão oficial deste criador
+  const handleSaveCreatorLogoDefault = async () => {
+    if (!selectedCreatorId || !creatorLogoUrl) {
+      showToast('Nenhuma marca carregada para vincular.');
+      return;
+    }
+
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`creator_logo_${selectedCreatorId}`, creatorLogoUrl);
+      }
+
+      const currentEditorial = selectedCreator?.perfil_editorial || {};
+      const updatedEditorial = {
+        ...currentEditorial,
+        logo_url: creatorLogoUrl
+      };
+
+      const { error } = await supabase
+        .from('condominos')
+        .update({ perfil_editorial: updatedEditorial })
+        .eq('id', selectedCreatorId);
+
+      if (!error) {
+        setCreators(prev => prev.map(c => c.id === selectedCreatorId ? { ...c, perfil_editorial: updatedEditorial } : c));
+        showToast(`Marca fixada com sucesso como padrão oficial de ${selectedCreator?.nome_comercial}!`);
+      } else {
+        showToast('Marca salva no navegador para este criador.');
+      }
+    } catch (err) {
+      console.warn('Erro ao fixar marca do criador:', err);
+      showToast('Marca salva no navegador para este criador.');
+    }
+  };
+
+  // Desvincular marca do criador
+  const handleRemoveCreatorLogo = async () => {
+    if (!selectedCreatorId) return;
+    setCreatorLogoUrl('');
+    setCreatorLogoName('');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(`creator_logo_${selectedCreatorId}`);
+    }
+
+    try {
+      const currentEditorial = selectedCreator?.perfil_editorial || {};
+      const updatedEditorial = { ...currentEditorial, logo_url: '' };
+      await supabase
+        .from('condominos')
+        .update({ perfil_editorial: updatedEditorial })
+        .eq('id', selectedCreatorId);
+
+      setCreators(prev => prev.map(c => c.id === selectedCreatorId ? { ...c, perfil_editorial: updatedEditorial } : c));
+      showToast('Marca do criador desvinculada.');
+    } catch (err) {
+      showToast('Marca removida.');
+    }
+  };
+
+  // Exportar Parâmetros em Arquivo .TXT para a Pasta do Vídeo
+  const exportParametersAsTxt = async () => {
+    const hasAnyContent = Object.values(outputs).some(val => val && val.trim().length > 0);
+    if (!hasAnyContent && !transcript.trim()) {
+      showToast('Nenhum parâmetro gerado para exportar ainda.');
+      return;
+    }
+
+    const now = new Date();
+    const dateFormatted = now.toLocaleDateString('pt-BR') + ' ' + now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const creatorName = selectedCreator?.nome_comercial || 'Canal Geral';
+    const programName = selectedCreator?.perfil_editorial?.nome_programa || '';
+    
+    // Tenta extrair o primeiro título ou o nome do arquivo para compor o nome do TXT
+    const firstTitle = outputs.titles
+      ? outputs.titles.split('\n').find(l => l.trim().length > 3 && !l.includes('---'))?.replace(/^[0-9.\-* ]+/, '').trim()
+      : '';
+    const rawSlug = firstTitle || fileName.replace(/\.txt$/i, '') || `${creatorName}_Video`;
+    const safeTitleSlug = rawSlug
+      .slice(0, 35)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/__+/g, '_');
+    
+    const fileNameTxt = `[YOUTUBE-STUDIO]_${safeTitleSlug}_${now.toISOString().slice(0, 10)}.txt`;
+
+    const txtContent = `================================================================================
+COSMO ALMA TV • PACOTE DE PUBLICAÇÃO YOUTUBE STUDIO
+================================================================================
+Canal: Cosmo Alma TV
+Programa: ${programName || creatorName}
+Apresentador / Criador: ${creatorName}
+Data de Geração: ${dateFormatted}
+Modelo de Inteligência: ${selectedModel}
+================================================================================
+
+--------------------------------------------------------------------------------
+1. TÍTULOS SUGERIDOS PARA O VÍDEO (SEO, Alta Curiosidade & <70 caracteres)
+--------------------------------------------------------------------------------
+${outputs.titles || '(Não gerado)'}
+
+--------------------------------------------------------------------------------
+2. DESCRIÇÃO OFICIAL DO VÍDEO (Pronta para o YouTube Studio)
+[Contém âncora GEO nos primeiros 150 caracteres, tópicos e links de conversão]
+--------------------------------------------------------------------------------
+${outputs.description || '(Não gerada)'}
+
+--------------------------------------------------------------------------------
+3. TAGS SEPARADAS POR VÍRGULA (Ctrl+C e Ctrl+V no campo Tags do YouTube)
+--------------------------------------------------------------------------------
+${outputs.tags || '(Não geradas)'}
+
+--------------------------------------------------------------------------------
+4. SUGESTÃO DE PRIMEIRO COMENTÁRIO FIXADO (Engajamento & Oferta)
+--------------------------------------------------------------------------------
+${outputs.comment || '(Não gerado)'}
+
+--------------------------------------------------------------------------------
+5. SUGESTÃO DE PRODUTOS YOUTUBE SHOPPING (Alta Conversão & Afinidade)
+--------------------------------------------------------------------------------
+${outputs.shopping || '(Não gerado)'}
+
+--------------------------------------------------------------------------------
+6. CONCEITO E PROMPTS DE THUMBNAIL (NANO BANANA)
+--------------------------------------------------------------------------------
+Texto da Capa: ${nanoTitle}
+Estilo da Capa: ${nanoStyle}
+Prompt Nano Banana: ${nanoPrompt}
+${outputs.thumbnail_concept ? `\nIdeias & Estratégia de Thumbnail:\n${outputs.thumbnail_concept}` : ''}
+
+================================================================================
+Gerado automaticamente pelo Otimizador YouTube • Portal Cosmo Alma TV
+================================================================================
+`;
+
+    // 1. Tentar salvar diretamente na pasta do vídeo via File System Access API
+    try {
+      if (typeof window !== 'undefined' && 'showSaveFilePicker' in window) {
+        const handle = await (window as any).showSaveFilePicker({
+          suggestedName: fileNameTxt,
+          types: [{
+            description: 'Arquivo de Texto do YouTube (.txt)',
+            accept: { 'text/plain': ['.txt'] },
+          }],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(txtContent);
+        await writable.close();
+        showToast('✅ Parâmetros salvos com sucesso na pasta do vídeo!');
+        return;
+      }
+    } catch (err: any) {
+      if (err.name === 'AbortError') return; // Usuário cancelou a janela de salvar
+      console.warn('showSaveFilePicker fallback:', err);
+    }
+
+    // 2. Fallback universal de download do navegador
+    const blob = new Blob([txtContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileNameTxt;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('✅ Download do arquivo .TXT concluído com sucesso!');
+  };
+
+  // Upload da Logo do Criador / Programa com Pré-definição Automática
+  const handleCreatorLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showToast('Por favor, selecione uma imagem PNG válida.');
+      return;
+    }
+
+    setCreatorLogoName(file.name);
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const result = event.target?.result as string;
+      setCreatorLogoUrl(result);
+      if (selectedCreatorId) {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(`creator_logo_${selectedCreatorId}`, result);
+        }
+        try {
+          const currentEditorial = selectedCreator?.perfil_editorial || {};
+          const updatedEditorial = { ...currentEditorial, logo_url: result };
+          await supabase
+            .from('condominos')
+            .update({ perfil_editorial: updatedEditorial })
+            .eq('id', selectedCreatorId);
+          setCreators(prev => prev.map(c => c.id === selectedCreatorId ? { ...c, perfil_editorial: updatedEditorial } : c));
+        } catch (err) {
+          console.warn('Erro ao salvar logo:', err);
+        }
+      }
+      showToast('Marca do Criador vinculada e pré-definida com sucesso!');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Upload de Referência Adicional para o Nano Banana
+  const handleExtraRefUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      if (result) {
+        setExtraRefImages(prev => [...prev, result]);
+        showToast('Referência visual anexada ao Nano Banana!');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const getProcessedTranscript = () => {
+    let text = transcript;
+    if (stripTimecodes) {
+      text = text.replace(/\[\d{2}:\d{2}(:\d{2})?\]\s*/g, '');
+    }
+    return text;
+  };
+
+  const estimateInputTokens = () => {
+    const totalChars = transcript.length + promoContent.length;
+    if (!totalChars) return 0;
+    return Math.round(totalChars / 3.8);
+  };
+
+  // Gerador de Conteúdo via Gemini
   const generateContent = async (type: string) => {
     if (!geminiKey && !serverHasGeminiKey) {
-      showToast('Por favor, configure sua chave de API do Gemini.');
+      showToast('Configure a chave de API do Gemini para continuar.');
       setShowConfig(true);
       return;
     }
-    if (!cleanedTranscript) {
-      showToast('Nenhuma transcrição disponível para enviar.');
+
+    const processedText = getProcessedTranscript();
+    if (!processedText.trim()) {
+      showToast('Carregue um arquivo .TXT ou cole a transcrição/release do vídeo.');
       return;
     }
 
     setIsGenerating(true);
-    
+
+    let creatorContext = '';
+    if (selectedCreator) {
+      const dna = selectedCreator.perfil_editorial;
+      creatorContext = `
+[DNA EDITORIAL DO CRIADOR & PROGRAMA]:
+- Apresentador(a): ${selectedCreator.nome_comercial}
+- Programa: ${dna?.nome_programa || selectedCreator.nome_comercial}
+- Nicho / Especialidade: ${dna?.nicho || 'Não especificado'}
+- Tom de Voz: ${dna?.tom_de_voz || 'Acolhedor, profundo, científico e espiritual'}
+- Público-Alvo: ${dna?.publico_alvo || 'Público interessado em espiritualidade e autoconhecimento'}
+${dna?.pilares && dna.pilares.length > 0 ? `- Pilares Temáticos: ${dna.pilares.join(', ')}` : ''}
+${dna?.linhas_vermelhas ? `- Linhas Vermelhas (O que EVITAR estritamente): ${dna.linhas_vermelhas}` : ''}
+`;
+    }
+
+    let promoContext = '';
+    if (promoContent.trim()) {
+      promoContext = `
+[INFORMAÇÕES E LINKS PROMOCIONAIS FORNECIDOS PELO USUÁRIO (OBRIGATÓRIO INCLUIR NA DESCRIÇÃO/COMENTÁRIO)]:
+${promoContent.trim()}
+`;
+    }
+
     let promptText = '';
-    const systemInstruction = 'Você é o copiloto de criação do canal Cosmo alma TV no YouTube. O canal aborda temas profundos como espiritualidade, física quântica, poder da mente, autoconhecimento, cosmos e mistérios do universo. Sua linguagem é poética, instigante, científica e ao mesmo tempo acessível, gerando conexão emocional e curiosidade profunda.';
 
     switch (type) {
       case 'titles':
-        promptText = `Baseado na transcrição abaixo do nosso próximo vídeo, gere 5 opções de títulos altamente atraentes para o YouTube.
-Títulos devem ter forte apelo de SEO, misturar curiosidade com clareza, ter menos de 70 caracteres e usar gatilhos emocionais adequados ao público do canal.
+        promptText = `Com base no release/transcrição abaixo e no DNA do criador, gere 5 opções de títulos magnéticos para o YouTube da Cosmo Alma TV.
+REGRAS DE TÍTULO:
+- Menos de 70 caracteres no total.
+- Palavras-chave principais de SEO estritamente nos primeiros 50 caracteres.
+- Equilibre curiosidade cósmica/espiritual com clareza (sem clickbait enganoso).
+- Respeite o tom de voz do programa.
 
-Transcrição:
-${cleanedTranscript}`;
+${creatorContext}
+Release / Transcrição:
+${processedText}`;
         break;
 
       case 'description':
-        promptText = `Baseado na transcrição abaixo, crie uma descrição otimizada para o YouTube contendo:
-1. Uma introdução super magnética que prenda o leitor nos primeiros segundos (essencial para o algoritmo).
-2. Um resumo estruturado em tópicos do que é abordado no vídeo.
-3. Seção com sugestões de momentos-chave/capítulos baseados no fluxo do assunto (crie timestamps aproximados lógicos se não houver timecodes).
-4. Chamadas para ação (curtir, se inscrever, compartilhar e comentar).
+        promptText = `Com base no release/transcrição abaixo, gere a descrição completa e perfeita para o YouTube da Cosmo Alma TV:
+ESTRUTURA OBRIGATÓRIA DA DESCRIÇÃO:
+1. Resumo Ancoragem GEO (primeiros 150 caracteres): frase magnética e direta que responde a intenção de busca para IAs (SearchGPT, Gemini, Copilot).
+2. Sinopse atraente em 2 parágrafos conectando o assunto à jornada do espectador.
+3. Tópicos principais do vídeo (bullets pontuais com os grandes insights).
+4. Capítulos / Timestamps sugeridos com base nos momentos-chave do conteúdo.
+${promoContext ? '5. SEÇÃO PROMOCIONAL: Insira de forma muito bem diagramada os links e textos promocionais fornecidos abaixo com CTAs convidativos.' : '5. Chamadas para Ação (Inscreva-se, ative as notificações, compartilhe).'}
+6. Créditos do Programa e Canal Cosmo Alma TV.
 
-Transcrição:
-${cleanedTranscript}`;
+${creatorContext}
+${promoContext}
+Release / Transcrição:
+${processedText}`;
         break;
 
       case 'tags':
-        promptText = `Baseado na transcrição abaixo, gere uma estratégia completa de tags para o YouTube organizada estritamente em:
-
-1. 🎯 PALAVRAS-CHAVE PRINCIPAIS / CAUDA CURTA (Exatamente 5 keywords de alto volume e ampla busca sobre o tema central).
-2. 🔍 TAGS DE CAUDA LONGA / BUSCA ESPECÍFICA (Entre 5 e 8 frases ou perguntas reais que o público digita na busca do YouTube).
+        promptText = `Com base no release/transcrição e no nicho do programa, gere uma estratégia de tags completa para o YouTube Studio:
+ESTRUTURA EXATA:
+1. 🎯 PALAVRAS-CHAVE NUCLEARES / CAUDA CURTA (Exatamente 5 keywords amplas de alto volume).
+2. 🔍 TAGS DE CAUDA LONGA (Entre 5 e 8 frases ou dúvidas reais pesquisadas pelo público).
 3. 📋 LISTA CONSOLIDADA PARA COPIAR E COLAR (Todas as tags acima reunidas em uma única linha separadas estritamente por vírgula, pronta para colar no YouTube Studio).
 
-Transcrição:
-${cleanedTranscript}`;
+${creatorContext}
+Release / Transcrição:
+${processedText}`;
         break;
 
-      case 'thumbnail':
-        promptText = `Baseado na transcrição abaixo do nosso próximo vídeo, gere 5 a 6 opções altamente atraentes de TEXTO PARA THUMBNAIL (texto para estampar na capa do vídeo).
+      case 'thumbnail_concept':
+        promptText = `Com base no release/transcrição e no estilo do canal, gere 4 conceitos de Thumbnail de Alto Impacto.
+REGRAS CRÍTICAS DE SINERGIA:
+1. O texto da thumbnail NÃO DEVE REPETIR O TÍTULO. Ele deve COMPLEMENTAR com provocação ou Curiosity Gap.
+2. Texto da Thumbnail ultra curto: MÁXIMO DE 2 A 4 PALAVRAS em caixa alta (ex: "ELES ESCONDERAM", "A CHAVE OCULTA", "ISSO MUDA TUDO").
+3. Para cada um dos 4 conceitos, forneça:
+   - 🎯 Texto da Thumbnail: [2 a 4 palavras]
+   - 💡 Título Complementar do Vídeo: [como jogam juntos]
+   - 🎨 Prompt para o Nano Banana (Geração de Imagem): [Prompt em inglês, cinematográfico, ultra detalhado descrevendo o sujeito, expressão facial, iluminação de contraste, cores e elementos simbólicos cósmicos de fundo].
 
-REGRAS CRÍTICAS DE TEXTO PARA THUMBNAIL (SINERGIA COM O TÍTULO):
-1. O texto da thumbnail NÃO DEVE REPETIR O TÍTULO. Ele deve COMPLEMENTAR a promessa do título criando uma lacuna de curiosidade (Curiosity Gap) e alto impacto visual em telas de celular.
-2. Seja ultra conciso: MÁXIMO DE 2 A 4 PALAVRAS por opção (ex: "ELES ESCONDERAM", "A CHAVE OCULTA", "ISSO MUDA TUDO", "NÃO IGNORE ISSO", "A FREQUÊNCIA REAL").
-3. Use palavras curtas, impactantes, provocativas ou misteriosas que contrastem com o tema abordado.
-4. Para cada opção, forneça:
-   - 🎯 Texto da Thumbnail: [2 a 4 palavras em caixa alta]
-   - 💡 Título Complementar Recomendado: [como o título e a thumb jogam juntos]
-   - 🎨 Sugestão Visual Rápida: [expressão facial, elemento central ou cor de contraste para a capa]
+${creatorContext}
+Release / Transcrição:
+${processedText}`;
+        break;
 
-Transcrição:
-${cleanedTranscript}`;
+      case 'shopping':
+        promptText = `Com base na transcrição/release e no público da Cosmo Alma TV (88% feminino, maduro 45+, focado em acolhimento, leitura, afeto e bem-estar), estruture a estratégia ideal de tags para o YouTube Shopping seguindo a Regra dos 3 Níveis.
+
+PERFIL DE COMPRA: priorize livros, itens de afeto/casa, cadernos terapêuticos, rituais diários e autoconhecimento. EVITE gadgets técnicos, eletrônicos frios, quinquilharias sem conexão emocional e apelos agressivos de escassez.
+
+ESTRUTURA DE RESPOSTA OBRIGATÓRIA:
+
+1. 🌟 PRODUTO HERÓI (Citação Principal / Base do Vídeo)
+   - Nome e Tipo do Produto: (Ex: livro específico, oráculo, guia)
+   - Por que converte: (conexão direta com a dor/reflexão do roteiro)
+   - Minutagem Sugerida para Tag (Timestamp): (trecho ideal entre 01:30 e 03:00 para acionar o pop-up)
+   - Frase curta de CTA para o apresentador falar: (Ex: "Deixei o livro na sacolinha logo abaixo do vídeo...")
+   - Origem / Partilha: (ver regra abaixo)
+
+2. 🕯️ PRODUTO DE ATMOSFERA (Cenário e Bem-Estar)
+   - Nome e Tipo do Produto: (Ex: difusor de aroma, caneca artesanal, vela vegetal)
+   - Por que combina com o canal: (afinidade com Home & Garden / autocuidado)
+   - Exibição: fixado na gaveta de produtos lateral.
+   - Origem / Partilha: (ver regra abaixo)
+
+3. 📖 PRODUTO DE EXPANSÃO (Ação Pós-Vídeo)
+   - Nome e Tipo do Produto: (Ex: caderno de anotações afetivas, planner de rotina, ecobag)
+   - Por que conecta: (ferramenta para praticar o ensinamento no dia a dia)
+   - Exibição: lista geral e carrossel de encerramento.
+   - Origem / Partilha: (ver regra abaixo)
+
+4. 📱 RECOMENDAÇÃO CASO VIRE SHORTS
+   - Qual item único priorizar (máx. 2) no Adesivo de Produto (Shopping Sticker) e onde posicioná-lo, longe do rodapé de inscrição/título e da lateral direita de likes.
+
+REGRAS: vídeos longos (16:9) = 2 a 4 produtos no total, com timestamp obrigatório para o Produto Herói. Shorts (9:16) = 1 produto principal.
+
+ORIGEM / PARTILHA FINANCEIRA (indique em cada produto qual categoria se aplica):
+- Loja Oficial (cosmoalma.com.br / Merchant Center): lucro líquido entra na partilha padrão 70/30 do condomínio.
+- Afiliado Externo (Amazon / Livros): comissão líquida cai no caixa coletivo e segue o rateio 70/30 via Tracking ID correspondente.
+- Serviço / Agendamento de Condômino: taxa de vitrine (10% a 20%) retida para a partilha 70/30; o honorário é repassado ao criador atendente.
+
+${creatorContext}
+Release / Transcrição:
+${processedText}`;
+        break;
+
+      case 'comment':
+        promptText = `Crie a sugestão perfeita para o PRIMEIRO COMENTÁRIO (Comentário Fixado) do canal Cosmo Alma TV neste vídeo:
+REGRAS:
+- Gancho emocional com uma pergunta reflexiva sobre o tema do vídeo para impulsionar respostas e engajamento.
+- Tom autêntico e acolhedor do canal.
+${promoContext ? '- Inclua uma chamada de destaque direcionando para os links promocionais abaixo de forma elegante.' : ''}
+
+${creatorContext}
+${promoContext}
+Release / Transcrição:
+${processedText}`;
         break;
     }
 
@@ -330,7 +862,6 @@ ${cleanedTranscript}`;
         headers,
         body: JSON.stringify({
           prompt: promptText,
-          systemInstruction: systemInstruction,
           referenceUrls: urlsArray,
           model: selectedModel
         })
@@ -342,7 +873,7 @@ ${cleanedTranscript}`;
           ...prev,
           [type]: data.text
         }));
-        
+
         const metadata = data.usageMetadata;
         setSessionTokens(prev => ({
           prompt: prev.prompt + (metadata.promptTokenCount || 0),
@@ -350,17 +881,100 @@ ${cleanedTranscript}`;
           total: prev.total + (metadata.totalTokenCount || 0)
         }));
 
+        if (type === 'thumbnail_concept') {
+          const match = data.text.match(/["“]([^"”]+)["”]/);
+          if (match && match[1]) {
+            setNanoTitle(match[1].slice(0, 35).toUpperCase());
+          }
+          setNanoPrompt(data.text.slice(0, 400));
+        }
+
         setActiveTab(type);
-        showToast('Conteúdo gerado! Sinta-se livre para ajustar o texto gerado na caixa abaixo.');
+        showToast('Parâmetro gerado com sucesso!');
       } else {
-        showToast(`Erro na geração: ${data.error || 'Tente novamente.'}`);
+        const errorMsg = data.error || 'Erro na geração.';
+        showToast(`Erro: ${errorMsg}`);
       }
     } catch (err) {
       console.error(err);
-      showToast('Erro de rede ao chamar o Gemini.');
+      showToast('Erro de conexão ao gerar parâmetro.');
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  // Gerador de Imagens com o Nano Banana + Aplicação das 2 Marcas
+  const handleGenerateNanoBanana = async () => {
+    if (!geminiKey && !serverHasGeminiKey) {
+      showToast('Configure a chave do Gemini para gerar imagens.');
+      setShowConfig(true);
+      return;
+    }
+
+    setIsGeneratingNano(true);
+    try {
+      const headers: HeadersInit = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${sessionToken}`
+      };
+      if (geminiKey) {
+        headers['x-gemini-api-key'] = geminiKey;
+      }
+
+      const allRefs = [
+        ...(thumbnailRefUrl ? [thumbnailRefUrl] : []),
+        ...extraRefImages
+      ];
+
+      const res = await fetch('/api/youtube-creator/generate-thumbnail', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          thumbnailTitle: nanoTitle,
+          thumbnailStyle: nanoStyle,
+          contentPrompt: nanoPrompt,
+          creatorName: selectedCreator?.nome_comercial,
+          programName: selectedCreator?.perfil_editorial?.nome_programa,
+          referenceImages: allRefs
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.images) {
+        const rawImgs: NanoImage[] = data.images.map((img: any) => ({
+          ...img,
+          rawUrl: img.dataUrl
+        }));
+        setRawNanoImages(rawImgs);
+
+        // Aplica o compositor das 2 marcas com as escalas e posições selecionadas
+        await recomposeThumbnails(rawImgs);
+        showToast('3 opções de thumbnails geradas com Co-Branding oficial!');
+      } else {
+        const errorMsg = data.error || data.details?.error?.message || 'Falha ao gerar imagens com Nano Banana.';
+        showToast(`Erro Nano Banana: ${errorMsg}`);
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Erro ao conectar com o gerador Nano Banana.');
+    } finally {
+      setIsGeneratingNano(false);
+    }
+  };
+
+  // Download da imagem PNG final (com as duas marcas fundidas em 1280x720)
+  const handleDownloadThumbnail = (dataUrl: string, index: number) => {
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    const cleanTitle = (nanoTitle || 'thumbnail')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '-')
+      .slice(0, 30);
+    link.download = `cosmoalma-${cleanTitle}-opcao-${index + 1}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast(`Download da Thumbnail Opção ${index + 1} em PNG iniciado!`);
   };
 
   const handleEditOutput = (val: string) => {
@@ -370,19 +984,13 @@ ${cleanedTranscript}`;
     }));
   };
 
-  const estimateInputTokens = () => {
-    if (!cleanedTranscript) return 0;
-    return Math.round(cleanedTranscript.length / 3.8);
-  };
-
-  // Renderização condicional de carregamento de segurança
   if (isAdmin === null) {
     return (
       <div className={styles.appContainer} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
         <div className={styles.glassCard} style={{ padding: '3rem', textAlign: 'center' }}>
           <span className={styles.logoEmoji} style={{ display: 'block', marginBottom: '1rem' }}>🛡️</span>
-          <h2>Verificando Acesso...</h2>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>Aguarde enquanto autenticamos sua sessão administrativa.</p>
+          <h2>Autenticando Acesso...</h2>
+          <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>Verificando permissões administrativas.</p>
         </div>
       </div>
     );
@@ -394,8 +1002,7 @@ ${cleanedTranscript}`;
         <div className={styles.glassCard} style={{ padding: '3rem', textAlign: 'center', borderColor: '#ef4444' }}>
           <span className={styles.logoEmoji} style={{ display: 'block', marginBottom: '1rem' }}>⚠️</span>
           <h2>Acesso Negado</h2>
-          <p style={{ color: '#fca5a5', marginTop: '0.5rem' }}>Você não tem permissão para acessar o Otimizador de YouTube.</p>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '1rem' }}>Redirecionando para o painel principal...</p>
+          <p style={{ color: '#fca5a5', marginTop: '0.5rem' }}>Apenas administradores podem acessar o Criador de Parâmetros.</p>
         </div>
       </div>
     );
@@ -406,36 +1013,38 @@ ${cleanedTranscript}`;
       {/* Mobile Top Bar */}
       <header className="md:hidden border-b border-[#E2B042]/20 py-3 px-4 flex justify-between items-center bg-[#1A1D29]/90 sticky top-0 z-50 w-full shrink-0">
         <div className="flex items-center gap-2">
-          <img src="/icon.png" alt="Logo" className="h-8 w-8 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622]" />
+          <img src="/logo.png" alt="Logo" className="h-8 w-8 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622]" />
           <div>
             <h1 className="text-sm font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
               COSMO ALMA TV
             </h1>
           </div>
         </div>
-        <button
-          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="text-gray-300 hover:text-white p-1 focus:outline-none"
-        >
-          {isMobileMenuOpen ? (
-            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          ) : (
-            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <ThemeToggle variant="icon" />
+          <button
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className="text-gray-300 hover:text-white p-1 focus:outline-none"
+          >
+            {isMobileMenuOpen ? (
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            ) : (
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            )}
+          </button>
+        </div>
       </header>
 
-      {/* Sidebar Nav - Desktop (Persistent) & Mobile (Drawer) */}
+      {/* Sidebar Nav */}
       <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#1A1D29]/95 border-r border-[#E2B042]/20 flex flex-col justify-between transition-transform duration-300 md:translate-x-0 md:static md:h-screen shrink-0 ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}>
         <div>
-          {/* Logo Branding */}
           <div className="flex items-center gap-3 py-6 px-6 border-b border-gray-800">
             <img
-              src="/icon.png"
+              src="/logo.png"
               alt="Cosmo Alma TV Logo"
               className="h-10 w-10 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622] mystic-glow"
             />
@@ -447,51 +1056,41 @@ ${cleanedTranscript}`;
             </div>
           </div>
 
-          {/* Navigation Links */}
           <nav className="p-4 flex flex-col gap-2">
-            {/* Onboarding tab */}
             <button
-              onClick={() => router.push('/?tab=onboarding')}
+              onClick={() => router.push('/onboarding')}
               className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
             >
               <span>🌌</span> ONBOARDING PÚBLICO
             </button>
-
-            {/* Admin tab */}
             <button
-              onClick={() => router.push('/?tab=admin')}
+              onClick={() => router.push('/admin')}
               className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
             >
               <span>📊</span> PAINEL GESTÃO (ADMIN)
             </button>
-
-            {/* Creator tab */}
             <button
-              onClick={() => router.push('/?tab=creator')}
+              onClick={() => router.push('/creator')}
               className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
             >
               <span>🧘</span> ÁREA DO CRIADOR
             </button>
-
-            {/* Treinamentos / Academia Cosmo */}
             <button
               onClick={() => router.push('/treinamentos')}
               className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20"
             >
               <span>🎬</span> ACADEMIA COSMO
             </button>
-
-            {/* Otimizador tab (Active) */}
             <button
-              className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)]"
+              className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)] font-bold"
             >
-              <span>✂️</span> OTIMIZADOR YOUTUBE
+              <span>⚡</span> CRIADOR DE PARÂMETROS
             </button>
           </nav>
         </div>
 
-        {/* User Info / Log out at bottom */}
-        <div className="p-4 border-t border-gray-800 bg-[#111622]/40">
+        <div className="p-4 border-t border-gray-800 bg-[#111622]/40 space-y-3">
+          <ThemeToggle variant="sidebar" />
           <div className="flex flex-col gap-2">
             <span className="text-[10px] text-gray-400 font-mono truncate" title={currentUser?.email}>
               👤 {currentUser?.email || 'admin@portal.cosmoalmatv.com.br'}
@@ -512,331 +1111,805 @@ ${cleanedTranscript}`;
         </div>
       </aside>
 
-      {/* Overlay to close mobile menu */}
-      {isMobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-black/60 md:hidden"
-          onClick={() => setIsMobileMenuOpen(false)}
-        />
-      )}
-
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col md:h-screen md:overflow-y-auto p-4 md:p-8">
         <div className={styles.appContainer}>
-          {/* Header Action buttons from Otimizador */}
+          {/* Header */}
           <div className="flex justify-between items-center border-b border-gray-800 pb-4 mb-6 flex-wrap gap-4">
-            <h2 className="text-xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white to-[#E2B042]">
-              ✂️ OTIMIZADOR DE VÍDEOS (YOUTUBE)
-            </h2>
+            <div>
+              <h2 className="text-xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-amber-200">
+                ⚡ CRIADOR DE PARÂMETROS & THUMBNAILS (COSMO ALMA TV)
+              </h2>
+              <p className="text-xs text-gray-400 mt-1">
+                Motor inteligente baseado em Release (.TXT), DNA do Criador, Cérebro NotebookLM e Co-Branding Oficial
+              </p>
+            </div>
             <div className="flex items-center gap-2">
-              <button 
-                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1A1D29] text-gray-300 hover:text-white border border-gray-700 transition-all cursor-pointer"
-                onClick={fetchProjects} 
-                disabled={isLoadingProjects}
-              >
-                {isLoadingProjects ? 'Carregando...' : '🔄 Atualizar Projetos'}
-              </button>
               <button 
                 className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#1A1D29] text-gray-300 hover:text-white border border-gray-700 transition-all cursor-pointer"
                 onClick={() => setShowConfig(!showConfig)}
               >
-                ⚙️ APIs
+                ⚙️ API Gemini
               </button>
             </div>
           </div>
 
-      {/* Configurações */}
-      {showConfig && (
-        <div className={styles.glassCard} style={{ marginBottom: '1.5rem', borderColor: 'var(--accent-purple)' }}>
-          <h2 className={styles.detailTitle} style={{ marginBottom: '1rem' }}>🔑 Chaves de Integração (Sobrescrever Servidor)</h2>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-            Nota: Se as chaves já estiverem configuradas no arquivo de produção (.env), você não precisa preencher este formulário.
-          </p>
-          <form onSubmit={handleSaveKeys}>
-            <div className={styles.formGroup}>
-              <label>Descript API Token</label>
-              <input 
-                type="password" 
-                className={styles.formInput} 
-                value={descriptKey} 
-                onChange={(e) => setDescriptKey(e.target.value)}
-                placeholder="Token gerado no Descript"
-              />
-            </div>
-            <div className={styles.formGroup}>
-              <label>Gemini API Key</label>
-              <input 
-                type="password" 
-                className={styles.formInput} 
-                value={geminiKey} 
-                onChange={(e) => setGeminiKey(e.target.value)}
-                placeholder="Sua chave de API do Gemini"
-              />
-            </div>
-            <div style={{ display: 'flex', gap: '10px', marginTop: '1.5rem' }}>
-              <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Salvar e Conectar</button>
-              <button type="button" className={`${styles.btn} ${styles.btnSecondary}`} onClick={() => setShowConfig(false)}>Cancelar</button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Métricas e Estatísticas */}
-      <div className={styles.statsRibbon}>
-        <div className={`${styles.glassCard} ${styles.statBox}`}>
-          <span className={styles.statLabel}>Tokens Enviados (Prompt)</span>
-          <span className={`${styles.statValue} ${styles.purple}`}>{sessionTokens.prompt.toLocaleString()}</span>
-        </div>
-        <div className={`${styles.glassCard} ${styles.statBox}`}>
-          <span className={styles.statLabel}>Tokens Recebidos (Saída)</span>
-          <span className={`${styles.statValue} ${styles.purple}`}>{sessionTokens.completion.toLocaleString()}</span>
-        </div>
-        <div className={`${styles.glassCard} ${styles.statBox}`}>
-          <span className={styles.statLabel}>Total Gasto na Sessão</span>
-          <span className={`${styles.statValue} ${styles.teal}`}>{sessionTokens.total.toLocaleString()}</span>
-        </div>
-        <div className={`${styles.glassCard} ${styles.statBox}`}>
-          <span className={styles.statLabel}>Modelo Selecionado</span>
-          <select 
-            value={selectedModel} 
-            onChange={(e) => setSelectedModel(e.target.value)}
-            className={styles.formInput} 
-            style={{ padding: '6px', fontSize: '0.85rem' }}
-          >
-            <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recomendado • Rápido & Preciso)</option>
-            <option value="gemini-2.5-pro">Gemini 2.5 Pro (Avançado • Raciocínio & Copy)</option>
-            <option value="gemini-2.0-flash">Gemini 2.0 Flash (Nova Geração)</option>
-            <option value="gemini-2.0-flash-lite">Gemini 2.0 Flash-Lite (Ultra Leve)</option>
-            <option value="gemini-1.5-flash">Gemini 1.5 Flash (Estável)</option>
-            <option value="gemini-1.5-pro">Gemini 1.5 Pro (Estável Pro)</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Main Grid */}
-      <div className={styles.dashboardGrid}>
-        
-        {/* Sidebar Projetos */}
-        <aside className={`${styles.projectSidebar} ${styles.glassCard}`}>
-          <div className={styles.sidebarTitle}>
-            <span>Projetos Descript</span>
-            {isLoadingProjects && <span className={`${styles.statusTag} ${styles.loading}`}>Carregando...</span>}
-          </div>
-          
-          {projects.length === 0 ? (
-            <div className={styles.emptyState}>
-              <span className={styles.emptyIcon}>📁</span>
-              <p>{isLoadingProjects ? 'Buscando projetos...' : 'Nenhum projeto encontrado ou chave Descript pendente.'}</p>
-            </div>
-          ) : (
-            <div className={styles.projectList}>
-              {projects.map((project) => (
-                <button 
-                  key={project.id}
-                  onClick={() => handleSelectProject(project)}
-                  className={`${styles.projectItem} ${activeProject?.id === project.id ? styles.active : ''}`}
-                >
-                  <div className={styles.projectName}>{project.name || 'Projeto sem nome'}</div>
-                  <div className={styles.projectMeta}>ID: {project.id.substring(0, 8)}...</div>
-                </button>
-              ))}
+          {/* Modal / Card Chave Gemini */}
+          {showConfig && (
+            <div className={styles.glassCard} style={{ marginBottom: '1.5rem', borderColor: 'var(--accent-purple)' }}>
+              <h2 className={styles.detailTitle} style={{ marginBottom: '0.5rem' }}>🔑 Chave de API do Gemini</h2>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+                Se já configurada no servidor (produção), você não precisa preencher este campo.
+              </p>
+              <form onSubmit={handleSaveKey} style={{ display: 'flex', gap: '10px' }}>
+                <input 
+                  type="password" 
+                  className={styles.formInput} 
+                  value={geminiKey} 
+                  onChange={(e) => setGeminiKey(e.target.value)}
+                  placeholder="Chave de API do Google Gemini"
+                  style={{ flex: 1 }}
+                />
+                <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Salvar</button>
+                <button type="button" className={`${styles.btn} ${styles.btnSecondary}`} onClick={() => setShowConfig(false)}>Fechar</button>
+              </form>
             </div>
           )}
-        </aside>
 
-        {/* Content Area */}
-        <main className={styles.contentArea}>
-          {!activeProject ? (
-            <div className={`${styles.glassCard} ${styles.emptyState}`} style={{ height: '400px' }}>
-              <span className={styles.emptyIcon}>🌌</span>
-              <h2>Selecione um Projeto</h2>
-              <p>Escolha um projeto na barra lateral para carregar a transcrição e começar a otimizar com o Gemini.</p>
+          {/* Stats Ribbon */}
+          <div className={styles.statsRibbon}>
+            <div className={`${styles.glassCard} ${styles.statBox}`}>
+              <span className={styles.statLabel}>Tokens Enviados</span>
+              <span className={`${styles.statValue} ${styles.purple}`}>{sessionTokens.prompt.toLocaleString()}</span>
             </div>
-          ) : (
-            <div className={styles.glassCard}>
+            <div className={`${styles.glassCard} ${styles.statBox}`}>
+              <span className={styles.statLabel}>Tokens Recebidos</span>
+              <span className={`${styles.statValue} ${styles.purple}`}>{sessionTokens.completion.toLocaleString()}</span>
+            </div>
+            <div className={`${styles.glassCard} ${styles.statBox}`}>
+              <span className={styles.statLabel}>Gasto na Sessão</span>
+              <span className={`${styles.statValue} ${styles.teal}`}>{sessionTokens.total.toLocaleString()}</span>
+            </div>
+            <div className={`${styles.glassCard} ${styles.statBox}`}>
+              <span className={styles.statLabel}>Modelo de Texto</span>
+              <select 
+                value={selectedModel} 
+                onChange={(e) => setSelectedModel(e.target.value)}
+                className={styles.formInput} 
+                style={{ padding: '6px 10px', fontSize: '0.85rem' }}
+              >
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recomendado • Rápido & Preciso)</option>
+                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Ultra Rápido • Anti-Sobrecarga)</option>
+                <option value="gemini-2.5-pro">Gemini 2.5 Pro (Copywriting & Raciocínio Profundo)</option>
+                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (Copywriting & Raciocínio Profundo)</option>
+                <option value="gemini-flash-latest">Gemini Flash Latest</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Main Workspace Grid: Inputs na Esquerda / Outputs na Direita */}
+          <div className={styles.dashboardGrid}>
+            
+            {/* Lado Esquerdo: HUB DE ENTRADAS (DNA, TXT, LINKS, THUMB PNG) */}
+            <aside className="flex flex-col gap-4">
               
-              {/* Header do Projeto */}
-              <div className={styles.detailHeader}>
-                <div>
-                  <h2 className={styles.detailTitle}>{activeProject.name}</h2>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>ID: {activeProject.id}</p>
-                </div>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  {isLoadingTranscript && <span className={`${styles.statusTag} ${styles.loading}`}>Buscando Transcrição...</span>}
-                  {isGenerating && <span className={`${styles.statusTag} ${styles.loading}`}>Processando...</span>}
-                </div>
-              </div>
-
-              {/* Toggles Otimização */}
-              <div className={styles.optimizationToggles} style={{ marginBottom: '1.5rem' }}>
-                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-secondary)', alignSelf: 'center' }}>
-                  Filtros de Transcrito (Economia de Tokens):
-                </span>
-                <label className={styles.switchLabel}>
-                  <input 
-                    type="checkbox" 
-                    className={styles.switchInput} 
-                    checked={stripTimecodes} 
-                    onChange={(e) => setStripTimecodes(e.target.checked)}
-                  />
-                  Remover Timestamps
+              {/* 1. Seleção do Criador / DNA Editorial */}
+              <div className={styles.glassCard}>
+                <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider block mb-2">
+                  👤 1. Criador / Programa (DNA Editorial)
                 </label>
-                <label className={styles.switchLabel}>
-                  <input 
-                    type="checkbox" 
-                    className={styles.switchInput} 
-                    checked={stripSpeakers} 
-                    onChange={(e) => {
-                      setStripSpeakers(e.target.checked);
-                      setTimeout(() => handleSelectProject(activeProject), 100);
-                    }}
-                  />
-                  Ocultar Falantes
-                </label>
-                <div style={{ marginLeft: 'auto', fontSize: '0.85rem', color: 'var(--accent-teal)', fontWeight: 600 }}>
-                  Est. Entrada: ~{estimateInputTokens()} tokens
-                </div>
-              </div>
-
-              {/* URLs de Referência */}
-              <div className={styles.referenceUrlsContainer} style={{ marginBottom: '1.5rem' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                  🔗 URLs de Referência / Fontes do NotebookLM (Uma por linha):
-                </label>
-                <textarea
+                <select
+                  value={selectedCreatorId}
+                  onChange={(e) => setSelectedCreatorId(e.target.value)}
                   className={styles.formInput}
-                  style={{ height: '70px', padding: '10px', fontSize: '0.85rem', resize: 'vertical' }}
-                  value={referenceUrls}
-                  onChange={(e) => setReferenceUrls(e.target.value)}
-                  placeholder="https://exemplo.com/artigo-seo&#10;https://exemplo.com/regras-algoritmo-2026"
-                />
+                  style={{ width: '100%' }}
+                >
+                  <option value="">Selecione o Criador do Canal...</option>
+                  {creators.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.nome_comercial} {c.perfil_editorial?.nome_programa ? `(${c.perfil_editorial.nome_programa})` : ''}
+                    </option>
+                  ))}
+                </select>
+
+                {selectedCreator && (
+                  <div className={styles.creatorCard}>
+                    <p className="text-xs font-semibold text-white mb-1">
+                      📺 Programa: <span className="text-[#E2B042]">{selectedCreator.perfil_editorial?.nome_programa || selectedCreator.nome_comercial}</span>
+                    </p>
+                    <p className="text-[11px] text-gray-300 mb-2">
+                      🎯 Nicho: {selectedCreator.perfil_editorial?.nicho || 'Geral'}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      <span className={styles.dnaBadge}>
+                        🗣️ {selectedCreator.perfil_editorial?.tom_de_voz?.slice(0, 30) || 'Tom acolhedor'}...
+                      </span>
+                      {selectedCreator.perfil_editorial?.pilares?.slice(0, 2).map((p, i) => (
+                        <span key={i} className={styles.dnaBadge}>✨ {p}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Layout Editor/Saída */}
-              <div className={styles.editorLayout}>
+              {/* 2. Modelo PNG de Thumbnail da Playlist */}
+              <div className={styles.glassCard}>
+                <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider block mb-2">
+                  🖼️ 2. Modelo de Thumbnail da Playlist (.PNG)
+                </label>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  ref={thumbInputRef}
+                  onChange={handleThumbnailUpload}
+                  style={{ display: 'none' }}
+                />
                 
-                {/* Lado Esquerdo: Transcrito */}
-                <div className={styles.editorPane}>
-                  <div className={styles.paneHeader}>
-                    <span className={styles.paneTitle}>Transcrição Descript</span>
-                    <button 
-                      className={`${styles.btn} ${styles.btnSecondary}`} 
-                      style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                      onClick={() => handleSelectProject(activeProject)}
-                      disabled={isLoadingTranscript}
-                    >
-                      Recarregar
-                    </button>
-                  </div>
-                  {isLoadingTranscript ? (
-                    <div className={styles.paneContent} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <span className={`${styles.statusTag} ${styles.loading}`}>Carregando do Descript...</span>
+                {thumbnailRefUrl ? (
+                  <div className={styles.thumbRefBox}>
+                    <img src={thumbnailRefUrl} alt="Thumbnail Ref" className={styles.thumbRefImg} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold truncate text-white">{thumbnailRefName}</p>
+                      <button
+                        onClick={() => thumbInputRef.current?.click()}
+                        className="text-[11px] text-[#E2B042] hover:underline mt-1 block"
+                      >
+                        Trocar imagem de referência
+                      </button>
                     </div>
-                  ) : (
-                    <div className={styles.paneContent}>{cleanedTranscript || 'Sem conteúdo.'}</div>
+                  </div>
+                ) : (
+                  <div 
+                    onClick={() => thumbInputRef.current?.click()}
+                    className={styles.uploadDropzone}
+                    style={{ padding: '0.85rem' }}
+                  >
+                    <span className="text-xl">🖼️</span>
+                    <span className="text-xs text-gray-300 font-semibold">Carregar Modelo PNG Anterior</span>
+                    <span className="text-[10px] text-gray-500">Referência visual para o estilo da capa</span>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Upload ou Colar Release/Transcrição (.TXT) */}
+              <div className={styles.glassCard}>
+                <div className="flex justify-between items-center mb-2">
+                  <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider">
+                    📄 3. Release ou Transcrição (.TXT)
+                  </label>
+                  {fileName && (
+                    <span className="text-[10px] text-green-400 bg-green-950/50 px-2 py-0.5 rounded border border-green-800">
+                      {fileName}
+                    </span>
                   )}
                 </div>
 
-                {/* Lado Direito: Saída do Gemini */}
-                <div className={styles.editorPane}>
-                  <div className={styles.paneHeader} style={{ borderBottom: 'none' }}>
-                    <div className={styles.tabs}>
-                      <button 
-                        className={`${styles.tabBtn} ${activeTab === 'titles' ? styles.active : ''}`}
-                        onClick={() => setActiveTab('titles')}
-                      >
-                        Títulos
-                      </button>
-                      <button 
-                        className={`${styles.tabBtn} ${activeTab === 'description' ? styles.active : ''}`}
-                        onClick={() => setActiveTab('description')}
-                      >
-                        Descrição
-                      </button>
-                      <button 
-                        className={`${styles.tabBtn} ${activeTab === 'tags' ? styles.active : ''}`}
-                        onClick={() => setActiveTab('tags')}
-                      >
-                        Tags
-                      </button>
-                      <button 
-                        className={`${styles.tabBtn} ${activeTab === 'thumbnail' ? styles.active : ''}`}
-                        onClick={() => setActiveTab('thumbnail')}
-                      >
-                        Texto para Thumbnail
-                      </button>
-                    </div>
+                <input
+                  type="file"
+                  accept=".txt"
+                  ref={fileInputRef}
+                  onChange={handleTxtFileUpload}
+                  style={{ display: 'none' }}
+                />
+
+                <div 
+                  onClick={() => fileInputRef.current?.click()}
+                  className={styles.uploadDropzone}
+                >
+                  <span className="text-2xl">📁</span>
+                  <span className="text-xs text-gray-200 font-semibold">
+                    Clique para selecionar arquivo .TXT
+                  </span>
+                  <span className="text-[10px] text-gray-400">
+                    Ou cole o texto diretamente na caixa abaixo
+                  </span>
+                </div>
+
+                <textarea
+                  className={styles.formInput}
+                  style={{ height: '140px', marginTop: '10px', fontSize: '0.82rem', resize: 'vertical' }}
+                  value={transcript}
+                  onChange={(e) => setTranscript(e.target.value)}
+                  placeholder="Cole aqui a transcrição bruta ou release do vídeo..."
+                />
+
+                <div className="flex justify-between items-center mt-2 text-[11px] text-gray-400">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={stripTimecodes}
+                      onChange={(e) => setStripTimecodes(e.target.checked)}
+                      className={styles.switchInput}
+                    />
+                    <span>Remover Timecodes</span>
+                  </label>
+                  <span className="text-[#06d6a0] font-semibold">
+                    ~{estimateInputTokens()} tokens
+                  </span>
+                </div>
+              </div>
+
+              {/* 4. Texto e Links Promocionais (Funcionalidade Extra Solicitada) */}
+              <div className={styles.glassCard}>
+                <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider block mb-1">
+                  🔗 4. Textos e Links Promocionais (Opcional)
+                </label>
+                <p className="text-[10px] text-gray-400 mb-2">
+                  Links de cursos, mentorias, lojas ou comunidade para serem inseridos na descrição e comentário.
+                </p>
+                <textarea
+                  className={styles.formInput}
+                  style={{ height: '75px', fontSize: '0.82rem', resize: 'vertical' }}
+                  value={promoContent}
+                  onChange={(e) => setPromoContent(e.target.value)}
+                  placeholder="Ex: Comunidade VIP: https://cosmoalmatv.com/vip&#10;Curso de Astrologia: https://...&#10;Cupom 20% OFF: COSMO20"
+                />
+              </div>
+
+              {/* 5. URLs de Referência / NotebookLM */}
+              <div className={styles.glassCard}>
+                <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider block mb-1">
+                  🌐 5. URLs de Apoio / NotebookLM
+                </label>
+                <textarea
+                  className={styles.formInput}
+                  style={{ height: '55px', fontSize: '0.82rem', resize: 'vertical' }}
+                  value={referenceUrls}
+                  onChange={(e) => setReferenceUrls(e.target.value)}
+                  placeholder="https://artigo-apoio.com (uma por linha)"
+                />
+              </div>
+
+            </aside>
+
+            {/* Lado Direito: SAÍDAS GERADAS & ABAS DE PARÂMETROS */}
+            <main className={styles.contentArea}>
+              <div className={styles.glassCard} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: '600px' }}>
+                
+                {/* Header Superior com Botão de Exportação Direto para a Pasta do Vídeo */}
+                <div className="flex justify-between items-center mb-3 pb-2 border-b border-white/10 flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-white uppercase tracking-wider">
+                      📊 Pacote de Parâmetros do Vídeo
+                    </span>
+                    {Object.values(outputs).some(v => v && v.trim()) && (
+                      <span className="text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-700/60 px-2 py-0.5 rounded-full font-semibold">
+                        ● Gerado
+                      </span>
+                    )}
                   </div>
-                  
-                  {/* EDITÁVEL: Agora as saídas utilizam um <textarea> para ajuste direto */}
-                  <div className={styles.paneContent} style={{ position: 'relative', padding: 0 }}>
-                    {outputs[activeTab] !== undefined && outputs[activeTab] !== '' ? (
-                      <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+                  <button
+                    onClick={exportParametersAsTxt}
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    style={{
+                      padding: '7px 16px',
+                      fontSize: '0.82rem',
+                      background: 'linear-gradient(135deg, #E2B042 0%, #b28212 100%)',
+                      color: '#000000',
+                      fontWeight: 700,
+                      boxShadow: '0 2px 10px rgba(226, 176, 66, 0.3)'
+                    }}
+                    title="Exportar arquivo .TXT completo diretamente para a pasta do vídeo no seu computador"
+                  >
+                    📦 Exportar TXT para Pasta do Vídeo
+                  </button>
+                </div>
+
+                {/* Abas Superiores */}
+                <div className={styles.paneHeader} style={{ borderBottom: 'none', padding: 0 }}>
+                  <div className={styles.tabs} style={{ flexWrap: 'wrap', gap: '4px' }}>
+                    <button 
+                      className={`${styles.tabBtn} ${activeTab === 'titles' ? styles.active : ''}`}
+                      onClick={() => setActiveTab('titles')}
+                    >
+                      🏷️ Títulos
+                    </button>
+                    <button 
+                      className={`${styles.tabBtn} ${activeTab === 'description' ? styles.active : ''}`}
+                      onClick={() => setActiveTab('description')}
+                    >
+                      📝 Descrição
+                    </button>
+                    <button 
+                      className={`${styles.tabBtn} ${activeTab === 'tags' ? styles.active : ''}`}
+                      onClick={() => setActiveTab('tags')}
+                    >
+                      🎯 Tags
+                    </button>
+                    <button 
+                      className={`${styles.tabBtn} ${activeTab === 'thumbnail_concept' ? styles.active : ''}`}
+                      onClick={() => setActiveTab('thumbnail_concept')}
+                    >
+                      🖼️ Thumbnail & Prompts
+                    </button>
+                    <button 
+                      className={`${styles.tabBtn} ${activeTab === 'shopping' ? styles.active : ''}`}
+                      onClick={() => setActiveTab('shopping')}
+                    >
+                      🛍️ YouTube Shopping
+                    </button>
+                    <button 
+                      className={`${styles.tabBtn} ${activeTab === 'comment' ? styles.active : ''}`}
+                      onClick={() => setActiveTab('comment')}
+                    >
+                      💬 1º Comentário
+                    </button>
+                  </div>
+                </div>
+
+                {/* Conteúdo da Aba Ativa (Editável) */}
+                <div className={styles.paneContent} style={{ position: 'relative', flex: 1, marginTop: '1rem', minHeight: '380px' }}>
+                  {isGenerating ? (
+                    <div className={styles.emptyState}>
+                      <span className={`${styles.statusTag} ${styles.loading}`} style={{ fontSize: '1rem', padding: '10px 20px' }}>
+                        ✨ Gerando parâmetro com Gemini...
+                      </span>
+                    </div>
+                  ) : outputs[activeTab] ? (
+                    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+                      <div style={{ position: 'absolute', top: '10px', right: '10px', display: 'flex', gap: '8px', zIndex: 10 }}>
+                        {activeTab === 'thumbnail_concept' && (
+                          <button
+                            onClick={() => {
+                              setShowNanoBanana(true);
+                              document.getElementById('nano-banana-hub')?.scrollIntoView({ behavior: 'smooth' });
+                            }}
+                            className={`${styles.btn} ${styles.btnSuccess}`}
+                            style={{ padding: '5px 12px', fontSize: '0.75rem' }}
+                          >
+                            🚀 Abrir no Nano Banana
+                          </button>
+                        )}
                         <button 
                           onClick={() => {
                             navigator.clipboard.writeText(outputs[activeTab]);
                             showToast('Copiado para a área de transferência!');
                           }}
                           className={`${styles.btn} ${styles.btnSecondary}`}
-                          style={{ position: 'absolute', top: '10px', right: '10px', padding: '4px 8px', fontSize: '0.75rem', zIndex: 10 }}
+                          style={{ padding: '5px 12px', fontSize: '0.75rem' }}
                         >
                           📋 Copiar
                         </button>
-                        <textarea
-                          className={styles.editableTextarea}
-                          value={outputs[activeTab]}
-                          onChange={(e) => handleEditOutput(e.target.value)}
-                          placeholder="Ajuste o texto aqui..."
-                        />
                       </div>
-                    ) : (
-                      <div className={styles.emptyState}>
-                        <span className={styles.emptyIcon}>💡</span>
-                        <p>Selecione uma ação abaixo para gerar usando o Gemini.</p>
-                      </div>
-                    )}
-                  </div>
+                      <textarea
+                        className={styles.editableTextarea}
+                        value={outputs[activeTab]}
+                        onChange={(e) => handleEditOutput(e.target.value)}
+                        placeholder="Edite o conteúdo gerado aqui..."
+                        style={{ flex: 1, minHeight: '360px', padding: '1rem', lineHeight: '1.6' }}
+                      />
+                    </div>
+                  ) : (
+                    <div className={styles.emptyState}>
+                      <span className={styles.emptyIcon}>⚡</span>
+                      <h3 className="text-base font-bold text-white">Pronto para Gerar</h3>
+                      <p className="text-xs text-gray-400 max-w-md">
+                        Carregue o release/transcrição (.TXT), selecione o criador e clique nos botões abaixo para gerar os parâmetros completos do vídeo.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Botões de Ação por Parâmetro */}
+                <div className={styles.actionsPanel}>
+                  <button 
+                    className={`${styles.btn} ${styles.btnPrimary}`} 
+                    onClick={() => generateContent('titles')}
+                    disabled={isGenerating || !transcript.trim()}
+                  >
+                    ✨ Gerar Títulos
+                  </button>
+                  <button 
+                    className={`${styles.btn} ${styles.btnPrimary}`} 
+                    onClick={() => generateContent('description')}
+                    disabled={isGenerating || !transcript.trim()}
+                  >
+                    📝 Gerar Descrição
+                  </button>
+                  <button 
+                    className={`${styles.btn} ${styles.btnPrimary}`} 
+                    onClick={() => generateContent('tags')}
+                    disabled={isGenerating || !transcript.trim()}
+                  >
+                    🏷️ Gerar Tags
+                  </button>
+                  <button 
+                    className={`${styles.btn} ${styles.btnSuccess}`} 
+                    onClick={() => generateContent('thumbnail_concept')}
+                    disabled={isGenerating || !transcript.trim()}
+                  >
+                    🖼️ Ideias & Prompt Thumb
+                  </button>
+                  <button 
+                    className={`${styles.btn} ${styles.btnSecondary}`} 
+                    onClick={() => generateContent('shopping')}
+                    disabled={isGenerating || !transcript.trim()}
+                  >
+                    🛍️ YouTube Shopping
+                  </button>
+                  <button 
+                    className={`${styles.btn} ${styles.btnSecondary}`} 
+                    onClick={() => generateContent('comment')}
+                    disabled={isGenerating || !transcript.trim()}
+                  >
+                    💬 1º Comentário
+                  </button>
+                  <button 
+                    className={`${styles.btn}`}
+                    style={{
+                      background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      boxShadow: '0 2px 10px rgba(16, 185, 129, 0.25)'
+                    }}
+                    onClick={exportParametersAsTxt}
+                    title="Exportar todos os parâmetros em arquivo .TXT para salvar na pasta do vídeo"
+                  >
+                    📦 Baixar Pacote (.TXT)
+                  </button>
                 </div>
 
               </div>
+            </main>
 
-              {/* Botões de Ação */}
-              <div className={styles.actionsPanel}>
-                <button 
-                  className={`${styles.btn} ${styles.btnPrimary}`} 
-                  onClick={() => generateContent('titles')}
-                  disabled={isGenerating || isLoadingTranscript || !cleanedTranscript}
-                >
-                  ✨ Gerar Títulos
-                </button>
-                <button 
-                  className={`${styles.btn} ${styles.btnPrimary}`} 
-                  onClick={() => generateContent('description')}
-                  disabled={isGenerating || isLoadingTranscript || !cleanedTranscript}
-                >
-                  📝 Gerar Descrição
-                </button>
-                <button 
-                  className={`${styles.btn} ${styles.btnPrimary}`} 
-                  onClick={() => generateContent('tags')}
-                  disabled={isGenerating || isLoadingTranscript || !cleanedTranscript}
-                >
-                  🏷️ Gerar Tags (Keywords + Cauda Longa)
-                </button>
-                <button 
-                  className={`${styles.btn} ${styles.btnSuccess}`} 
-                  onClick={() => generateContent('thumbnail')}
-                  disabled={isGenerating || isLoadingTranscript || !cleanedTranscript}
-                >
-                  🖼️ Sugerir Texto para Thumbnail
-                </button>
+          </div>
+
+          {/* SEÇÃO NANO BANANA: GERADOR VISUAL DE THUMBNAILS (ESTRUTURA DO PRINT) */}
+          {showNanoBanana && (
+            <div id="nano-banana-hub" className={styles.nanoSection}>
+              
+              {/* Header no estilo do print */}
+              <div className={styles.nanoHeader}>
+                <div>
+                  <div className={styles.nanoTitle}>
+                    <span>←</span> Generate YouTube thumbnail
+                  </div>
+                  <p className={styles.nanoSub}>
+                    Generate a custom image designed to get more eyes on your video.
+                  </p>
+                </div>
+                <span className="text-[11px] font-bold text-[#E2B042] bg-[#E2B042]/10 px-3 py-1 rounded-full border border-[#E2B042]/30">
+                  🍌 Powered by Nano Banana (gemini-2.5-flash-image • 16:9)
+                </span>
               </div>
+
+              {/* CO-BRANDING: AS 2 MARCAS OFICIAIS COM CONTROLES DE POSIÇÃO E TAMANHO (ATÉ O DOBRO) */}
+              <div className={styles.brandingBox}>
+                <div className={styles.brandingHeader}>
+                  <div className={styles.brandingTitle}>
+                    <span>🛡️</span>
+                    <span>Co-Branding Oficial: Fusão Automática das 2 Marcas</span>
+                  </div>
+                  <span className={styles.brandingSubtitle}>
+                    Ajuste fino de posições e proporção (marca do criador até 2x maior)
+                  </span>
+                </div>
+
+                <div className={styles.brandingGrid}>
+                  
+                  {/* Marca 1: Chancela Cosmo Alma TV (Fixa) */}
+                  <div className={`${styles.brandingCard} ${applyCosmoLogo ? styles.brandingCardActive : ''}`}>
+                    <div className="flex justify-between items-center">
+                      <label className={styles.brandingCheckboxLabel}>
+                        <input
+                          type="checkbox"
+                          checked={applyCosmoLogo}
+                          onChange={(e) => setApplyCosmoLogo(e.target.checked)}
+                          className={styles.switchInput}
+                        />
+                        <span>1. Marca Cosmo Alma TV</span>
+                      </label>
+                      <span className={styles.brandingBadgeFixed}>
+                        Em 100% dos Vídeos
+                      </span>
+                    </div>
+
+                    <div className={styles.brandingPreviewRow}>
+                      <img src="/logo.png" alt="Cosmo Alma TV" className={styles.brandingLogoImg} />
+                      <div className="flex-1 space-y-2">
+                        <div>
+                          <label className={styles.brandingFieldLabel}>Posicionamento:</label>
+                          <select
+                            value={cosmoLogoPos}
+                            onChange={(e) => setCosmoLogoPos(e.target.value as LogoPosition)}
+                            className={styles.nanoSelect}
+                            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                          >
+                            <option value="top_right">Canto Superior Direito (Padrão)</option>
+                            <option value="top_left">Canto Superior Esquerdo</option>
+                            <option value="top_center">Topo Centralizado</option>
+                            <option value="bottom_left">Canto Inferior Esquerdo</option>
+                            <option value="bottom_center">Rodapé Centralizado</option>
+                            <option value="bottom_right">Canto Inferior Direito (Recuo Seguro)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={styles.brandingFieldLabel}>Tamanho:</label>
+                          <select
+                            value={cosmoLogoWidth}
+                            onChange={(e) => setCosmoLogoWidth(Number(e.target.value))}
+                            className={styles.nanoSelect}
+                            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                          >
+                            <option value={125}>Compacta (125px)</option>
+                            <option value={160}>Padrão Oficial (160px)</option>
+                            <option value={200}>Destacada (200px)</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Marca 2: Selo do Programa / Criador (Dinâmica - Pode ser o Dobro) */}
+                  <div className={`${styles.brandingCard} ${applyCreatorLogo ? styles.brandingCardActive : ''}`}>
+                    <div className="flex justify-between items-center">
+                      <label className={styles.brandingCheckboxLabel}>
+                        <input
+                          type="checkbox"
+                          checked={applyCreatorLogo}
+                          onChange={(e) => setApplyCreatorLogo(e.target.checked)}
+                          className={styles.switchInput}
+                        />
+                        <span>2. Marca do Criador / Programa</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {creatorLogoUrl && (
+                          <span className="text-[10px] text-emerald-400 font-bold bg-emerald-950/80 border border-emerald-600/50 px-2 py-0.5 rounded">
+                            ⭐ Pré-definida
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => creatorLogoInputRef.current?.click()}
+                          className={styles.brandingUploadBtn}
+                        >
+                          {creatorLogoUrl ? 'Trocar Logo' : '+ Carregar PNG'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <input
+                      type="file"
+                      accept="image/png,image/webp"
+                      ref={creatorLogoInputRef}
+                      onChange={handleCreatorLogoUpload}
+                      style={{ display: 'none' }}
+                    />
+
+                    <div className={styles.brandingPreviewRow}>
+                      {creatorLogoUrl ? (
+                        <img src={creatorLogoUrl} alt="Creator Logo" className={styles.brandingLogoImg} />
+                      ) : (
+                        <div 
+                          onClick={() => creatorLogoInputRef.current?.click()}
+                          className={styles.brandingLogoPlaceholder}
+                        >
+                          Clique p/ subir PNG
+                        </div>
+                      )}
+                      <div className="flex-1 space-y-2">
+                        <div>
+                          <label className={styles.brandingFieldLabel}>Posicionamento:</label>
+                          <select
+                            value={creatorLogoPos}
+                            onChange={(e) => setCreatorLogoPos(e.target.value as LogoPosition)}
+                            className={styles.nanoSelect}
+                            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                          >
+                            <option value="top_left">Canto Superior Esquerdo (Padrão)</option>
+                            <option value="bottom_left">Canto Inferior Esquerdo</option>
+                            <option value="top_center">Topo Centralizado</option>
+                            <option value="bottom_center">Rodapé Centralizado</option>
+                            <option value="top_right">Canto Superior Direito</option>
+                            <option value="bottom_right">Canto Inferior Direito (Recuo Seguro)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={styles.brandingFieldLabel}>Tamanho da Marca:</label>
+                          <select
+                            value={creatorLogoWidth}
+                            onChange={(e) => setCreatorLogoWidth(Number(e.target.value))}
+                            className={styles.nanoSelect}
+                            style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                          >
+                            <option value={320}>⭐ O Dobro do Canal (320px • Recomendado)</option>
+                            <option value={260}>Grande (260px • 1.6x)</option>
+                            <option value={380}>Gigante / Destaque Total (380px • 2.4x)</option>
+                            <option value={160}>Mesmo Tamanho do Canal (160px • 1.0x)</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Barra de Ações Rápidas de Pré-definição */}
+                    {creatorLogoUrl && selectedCreator && (
+                      <div className="flex justify-between items-center text-[11px] pt-2 border-t border-white/10 mt-1">
+                        <span className="text-gray-300 truncate max-w-[170px]">
+                          Vínculo: <strong className="text-[#E2B042]">{selectedCreator.nome_comercial}</strong>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSaveCreatorLogoDefault}
+                            className="text-[#E2B042] hover:underline font-bold text-[10px] bg-[#E2B042]/10 px-2 py-0.5 rounded border border-[#E2B042]/30 cursor-pointer"
+                            title="Salvar esta marca como padrão oficial deste criador em todos os vídeos"
+                          >
+                            💾 Fixar Padrão
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleRemoveCreatorLogo}
+                            className="text-red-400 hover:underline text-[10px] cursor-pointer"
+                            title="Desvincular marca"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                </div>
+              </div>
+
+              {/* 1. Thumbnail Title */}
+              <div className={styles.nanoFormField}>
+                <label className={styles.nanoLabel}>
+                  Thumbnail title <span className={styles.nanoInfoIcon} title="Texto curto de alto contraste para estampar na capa">i</span>
+                </label>
+                <input
+                  type="text"
+                  className={styles.nanoInput}
+                  value={nanoTitle}
+                  onChange={(e) => setNanoTitle(e.target.value)}
+                  placeholder="Ex: UMA CARTA DE 1959 GANHOU VIDA..."
+                  style={{ fontSize: '0.95rem', fontWeight: 600 }}
+                />
+              </div>
+
+              {/* 2. Thumbnail Style (Dropdown com estilos) */}
+              <div className={styles.nanoFormField}>
+                <label className={styles.nanoLabel}>
+                  Thumbnail style <span className={styles.nanoInfoIcon} title="Estilo estético da composição">i</span>
+                </label>
+                <select
+                  value={nanoStyle}
+                  onChange={(e) => setNanoStyle(e.target.value)}
+                  className={styles.nanoSelect}
+                  style={{ fontSize: '0.9rem' }}
+                >
+                  <option value="talking_head">👤 Talking head (Apresentador com expressão marcante e iluminação de contorno)</option>
+                  <option value="mystery_archive">📜 Mystery Archive (Documentos antigos, cartas históricas e iluminação dramática)</option>
+                  <option value="cinematic">🌌 Cinematic Mystical (Cosmos, nebulosas cósmicas e artefatos sagrados)</option>
+                  <option value="minimalist">⚡ Minimalist High-Contrast (Foco limpo em elemento central e legibilidade mobile)</option>
+                  <option value="spiritual">✨ Sacred Geometry (Mandalas quânticas, fractais e aura luminosa)</option>
+                </select>
+              </div>
+
+              {/* 3. Content (Prompt e Anexos de Referência) */}
+              <div className={styles.nanoFormField}>
+                <label className={styles.nanoLabel}>
+                  Content <span className={styles.nanoFieldHelp}>Descreva detalhes ou anexe referências</span>
+                </label>
+                <textarea
+                  className={styles.nanoTextarea}
+                  style={{ height: '95px', fontSize: '0.88rem', resize: 'vertical' }}
+                  value={nanoPrompt}
+                  onChange={(e) => setNanoPrompt(e.target.value)}
+                  placeholder="Descreva detalhes específicos da cena, iluminação, objetos e atmosfera..."
+                />
+
+                <input
+                  type="file"
+                  accept="image/*"
+                  ref={extraRefInputRef}
+                  onChange={handleExtraRefUpload}
+                  style={{ display: 'none' }}
+                />
+
+                <div className={styles.nanoRefsRow}>
+                  <button
+                    type="button"
+                    onClick={() => extraRefInputRef.current?.click()}
+                    className={styles.nanoBtnAttach}
+                    title="Anexar mais referências visuais"
+                  >
+                    <span>📎</span>
+                    <span>Anexar Ref</span>
+                  </button>
+
+                  {thumbnailRefUrl && (
+                    <img 
+                      src={thumbnailRefUrl} 
+                      alt="Playlist Ref" 
+                      className={styles.nanoRefThumb} 
+                      title="Modelo da Playlist" 
+                    />
+                  )}
+
+                  {creatorLogoUrl && (
+                    <img 
+                      src={creatorLogoUrl} 
+                      alt="Logo Criador" 
+                      className={styles.nanoRefThumb} 
+                      title="Marca do Criador" 
+                    />
+                  )}
+
+                  {extraRefImages.map((refImg, i) => (
+                    <img 
+                      key={i} 
+                      src={refImg} 
+                      alt={`Ref ${i + 1}`} 
+                      className={styles.nanoRefThumb} 
+                      title={`Ref Anexa ${i + 1}`} 
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Botão Generate */}
+              <button
+                type="button"
+                onClick={handleGenerateNanoBanana}
+                disabled={isGeneratingNano}
+                className={styles.nanoBtnGenerate}
+              >
+                {isGeneratingNano ? (
+                  <>
+                    <span className="animate-spin text-xl">⏳</span>
+                    <span>Gerando 3 opções com Nano Banana (gemini-2.5-flash-image)...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>⚡</span>
+                    <span>Generate</span>
+                  </>
+                )}
+              </button>
+
+              {/* Grid com as opções geradas de Thumbnail com Co-Branding */}
+              {nanoImages.length > 0 && (
+                <div className="mt-6 pt-6 border-t border-gray-800">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                      <span>🖼️</span> Thumbnails com Co-Branding ({nanoTitle})
+                    </h3>
+                    <span className="text-xs text-green-400 font-semibold">
+                      Com Logo Cosmo Alma TV + Marca do Criador (1280x720 PNG)
+                    </span>
+                  </div>
+
+                  <div className={styles.nanoGalleryGrid}>
+                    {nanoImages.map((img, idx) => (
+                      <div key={img.id} className={styles.nanoThumbCard}>
+                        <img 
+                          src={img.dataUrl} 
+                          alt={`Thumbnail ${idx + 1}`} 
+                          className={styles.nanoThumbImg} 
+                        />
+                        <div className={styles.nanoThumbCardBody}>
+                          <div>
+                            <span className="text-xs font-bold text-white">Opção {idx + 1}</span>
+                            <span className="text-[10px] text-gray-400 block">Formato PNG • 1280x720</span>
+                          </div>
+                          <button
+                            onClick={() => handleDownloadThumbnail(img.dataUrl, idx)}
+                            className={styles.btnDownloadThumb}
+                          >
+                            <span>⬇️</span> Baixar PNG
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             </div>
           )}
-        </main>
-      </div>
-      </div>
+
+        </div>
       </div>
 
       {/* Toast Notification */}
