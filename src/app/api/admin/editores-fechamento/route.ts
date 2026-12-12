@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
-import { 
+import { execute, newId, query, queryOne, toBool, toMysqlDate, toMysqlDatetime } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
+import {
   sendEditorMonthlyClosingNotification,
-  sendSociosEditorPaymentNotification 
+  sendSociosEditorPaymentNotification,
 } from "@/lib/services/email";
 
 export async function GET(req: Request) {
+  const { error: authError } = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const { searchParams } = new URL(req.url);
     const editorId = searchParams.get("editor_id");
@@ -18,71 +22,46 @@ export async function GET(req: Request) {
       );
     }
 
-    // Se editorId for fornecido, traz o detalhamento desse editor
     if (editorId) {
-      // 1. Dados do editor
-      const { data: editor, error: editorErr } = await supabase
-        .from("editores")
-        .select("*")
-        .eq("id", editorId)
-        .single();
-
-      if (editorErr || !editor) {
+      const editor = await queryOne<any>(`SELECT * FROM editores WHERE id = ? LIMIT 1`, [editorId]);
+      if (!editor) {
         return NextResponse.json({ error: "Editor não encontrado." }, { status: 404 });
       }
 
-      // 2. Buscar demandas homologadas do editor no mês
-      const { data: demandas, error: demErr } = await supabase
-        .from("demandas_edicao")
-        .select(`
-          id,
-          titulo,
-          valor,
-          status,
-          concluido_em,
-          created_at,
-          check_transcricao,
-          check_aprovado_criador,
-          condomino:condominos(id, nome_comercial)
-        `)
-        .eq("editor_id", editorId)
-        .eq("mes_competencia", mesCompetencia);
+      const demandas = await query<any>(
+        `SELECT d.id, d.titulo, d.valor, d.status, d.concluido_em, d.created_at,
+                d.check_transcricao, d.check_aprovado_criador,
+                c.nome_comercial AS canal_nome
+         FROM demandas_edicao d
+         LEFT JOIN condominos c ON c.id = d.condomino_id
+         WHERE d.editor_id = ? AND d.mes_competencia = ?`,
+        [editorId, mesCompetencia]
+      );
 
-      if (demErr) {
-        return NextResponse.json({ error: demErr.message }, { status: 500 });
-      }
-
-      // Filtra demandas que cumpriram os checks ou status pronto/publicado
-      const concluidas = (demandas || []).filter(
-        (d: any) =>
+      const concluidas = demandas.filter(
+        (d) =>
           d.status === "PRONTO_PUBLICACAO" ||
           d.status === "PUBLICADO" ||
-          (d.check_transcricao && d.check_aprovado_criador)
+          (toBool(d.check_transcricao) && toBool(d.check_aprovado_criador))
       );
 
       const qtdVideos = concluidas.length;
-      const valorTotal = concluidas.reduce(
-        (acc: number, curr: any) => acc + (Number(curr.valor) || 80),
-        0
-      );
+      const valorTotal = concluidas.reduce((acc, curr) => acc + (Number(curr.valor) || 80), 0);
 
-      // 3. Buscar fechamento registrado (se houver)
-      const { data: fechamento } = await supabase
-        .from("fechamentos_editores")
-        .select("*")
-        .eq("editor_id", editorId)
-        .eq("mes_competencia", mesCompetencia)
-        .maybeSingle();
+      const fechamento = await queryOne<any>(
+        `SELECT * FROM fechamentos_editores WHERE editor_id = ? AND mes_competencia = ? LIMIT 1`,
+        [editorId, mesCompetencia]
+      );
 
       return NextResponse.json({
         editor,
         mes_competencia: mesCompetencia,
         qtd_videos: qtdVideos,
         valor_total: valorTotal,
-        videos: concluidas.map((c: any) => ({
+        videos: concluidas.map((c) => ({
           id: c.id,
           titulo: c.titulo,
-          canal: c.condomino?.nome_comercial || "Canal Parceiro",
+          canal: c.canal_nome || "Canal Parceiro",
           valor: Number(c.valor) || 80,
           concluido_em: c.concluido_em || c.created_at,
         })),
@@ -97,36 +76,29 @@ export async function GET(req: Request) {
       });
     }
 
-    // Caso não passe editorId, lista o consolidado de todos os editores ativos no mês
-    const { data: editores } = await supabase
-      .from("editores")
-      .select("*")
-      .order("nome", { ascending: true });
+    const editores = await query<any>(`SELECT * FROM editores ORDER BY nome ASC`);
+    const todasDemandas = await query<any>(
+      `SELECT id, editor_id, valor, status, check_transcricao, check_aprovado_criador
+       FROM demandas_edicao
+       WHERE mes_competencia = ?`,
+      [mesCompetencia]
+    );
+    const todosFechamentos = await query<any>(
+      `SELECT * FROM fechamentos_editores WHERE mes_competencia = ?`,
+      [mesCompetencia]
+    );
 
-    const { data: todasDemandas } = await supabase
-      .from("demandas_edicao")
-      .select("id, editor_id, valor, status, check_transcricao, check_aprovado_criador")
-      .eq("mes_competencia", mesCompetencia);
-
-    const { data: todosFechamentos } = await supabase
-      .from("fechamentos_editores")
-      .select("*")
-      .eq("mes_competencia", mesCompetencia);
-
-    const resumo = (editores || []).map((ed: any) => {
-      const demEd = (todasDemandas || []).filter(
-        (d: any) =>
+    const resumo = editores.map((ed) => {
+      const demEd = todasDemandas.filter(
+        (d) =>
           d.editor_id === ed.id &&
           (d.status === "PRONTO_PUBLICACAO" ||
             d.status === "PUBLICADO" ||
-            (d.check_transcricao && d.check_aprovado_criador))
+            (toBool(d.check_transcricao) && toBool(d.check_aprovado_criador)))
       );
       const qtd = demEd.length;
-      const total = demEd.reduce(
-        (acc: number, curr: any) => acc + (Number(curr.valor) || 80),
-        0
-      );
-      const fech = (todosFechamentos || []).find((f: any) => f.editor_id === ed.id);
+      const total = demEd.reduce((acc, curr) => acc + (Number(curr.valor) || 80), 0);
+      const fech = todosFechamentos.find((f) => f.editor_id === ed.id);
 
       return {
         editor: ed,
@@ -147,6 +119,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const { error: authError } = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const body = await req.json();
     const {
@@ -166,50 +141,34 @@ export async function POST(req: Request) {
       );
     }
 
-    // 1. Buscar dados do editor
-    const { data: editor, error: edErr } = await supabase
-      .from("editores")
-      .select("*")
-      .eq("id", editor_id)
-      .single();
-
-    if (edErr || !editor) {
+    const editor = await queryOne<any>(`SELECT * FROM editores WHERE id = ? LIMIT 1`, [editor_id]);
+    if (!editor) {
       return NextResponse.json({ error: "Editor não encontrado." }, { status: 404 });
     }
 
-    // 2. Apurar demandas do mês
-    const { data: demandas } = await supabase
-      .from("demandas_edicao")
-      .select(`
-        id,
-        titulo,
-        valor,
-        status,
-        check_transcricao,
-        check_aprovado_criador,
-        condomino:condominos(nome_comercial)
-      `)
-      .eq("editor_id", editor_id)
-      .eq("mes_competencia", mes_competencia);
+    const demandas = await query<any>(
+      `SELECT d.id, d.titulo, d.valor, d.status, d.check_transcricao, d.check_aprovado_criador,
+              c.nome_comercial AS canal_nome
+       FROM demandas_edicao d
+       LEFT JOIN condominos c ON c.id = d.condomino_id
+       WHERE d.editor_id = ? AND d.mes_competencia = ?`,
+      [editor_id, mes_competencia]
+    );
 
-    const concluidas = (demandas || []).filter(
-      (d: any) =>
+    const concluidas = demandas.filter(
+      (d) =>
         d.status === "PRONTO_PUBLICACAO" ||
         d.status === "PUBLICADO" ||
-        (d.check_transcricao && d.check_aprovado_criador)
+        (toBool(d.check_transcricao) && toBool(d.check_aprovado_criador))
     );
 
     const qtdVideos = concluidas.length;
-    const valorTotal = concluidas.reduce(
-      (acc: number, curr: any) => acc + (Number(curr.valor) || 80),
-      0
-    );
+    const valorTotal = concluidas.reduce((acc, curr) => acc + (Number(curr.valor) || 80), 0);
 
-    // Ação: Disparar Extrato Mensal por E-mail
     if (action === "disparar_extrato_email") {
-      const videosFormatados = concluidas.map((c: any) => ({
+      const videosFormatados = concluidas.map((c) => ({
         titulo: c.titulo,
-        canal: c.condomino?.nome_comercial || "Canal Parceiro",
+        canal: c.canal_nome || "Canal Parceiro",
         valor: Number(c.valor) || 80,
       }));
 
@@ -223,25 +182,21 @@ export async function POST(req: Request) {
         videos: videosFormatados,
       });
 
-      // Atualiza timestamp do envio no fechamento
-      const { data: upsertData, error: upsertErr } = await supabase
-        .from("fechamentos_editores")
-        .upsert(
-          {
-            editor_id,
-            mes_competencia,
-            qtd_videos: qtdVideos,
-            valor_total: valorTotal,
-            extrato_enviado_em: new Date().toISOString(),
-          },
-          { onConflict: "editor_id,mes_competencia" }
-        )
-        .select()
-        .single();
+      const nowStr = toMysqlDatetime(new Date());
+      await execute(
+        `INSERT INTO fechamentos_editores (id, editor_id, mes_competencia, qtd_videos, valor_total, extrato_enviado_em)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           qtd_videos = VALUES(qtd_videos),
+           valor_total = VALUES(valor_total),
+           extrato_enviado_em = VALUES(extrato_enviado_em)`,
+        [newId(), editor_id, mes_competencia, qtdVideos, valorTotal, nowStr]
+      );
 
-      if (upsertErr) {
-        console.error("[API Fechamento] Erro ao salvar fechamento após e-mail:", upsertErr);
-      }
+      const upsertData = await queryOne<any>(
+        `SELECT * FROM fechamentos_editores WHERE editor_id = ? AND mes_competencia = ? LIMIT 1`,
+        [editor_id, mes_competencia]
+      );
 
       return NextResponse.json({
         success: true,
@@ -250,128 +205,98 @@ export async function POST(req: Request) {
       });
     }
 
-    // Ação: Liquidar ou Atualizar Status de Pagamento
     const statusAlvo = status_pagamento || "PAGO";
     const dataPagamento = pago_em || (statusAlvo === "PAGO" ? new Date().toISOString() : null);
 
-    // Buscar fechamento existente para verificar transacao_id vinculada
-    const { data: existingFechamento } = await supabase
-      .from("fechamentos_editores")
-      .select("id, transacao_id, status_pagamento")
-      .eq("editor_id", editor_id)
-      .eq("mes_competencia", mes_competencia)
-      .maybeSingle();
+    const existingFechamento = await queryOne<any>(
+      `SELECT id, transacao_id, status_pagamento
+       FROM fechamentos_editores
+       WHERE editor_id = ? AND mes_competencia = ?
+       LIMIT 1`,
+      [editor_id, mes_competencia]
+    );
 
     let transacaoId: string | null = existingFechamento?.transacao_id || null;
 
     if (statusAlvo === "PAGO" && valorTotal > 0) {
-      const dataTransacao = dataPagamento
-        ? new Date(dataPagamento).toISOString().split("T")[0]
-        : new Date().toISOString().split("T")[0];
+      const dataTransacao = toMysqlDate(dataPagamento || new Date()) || new Date().toISOString().split("T")[0];
       const descTransacao = `Pagamento Edição de Vídeos - ${editor.nome} (${mes_competencia})`;
 
       if (transacaoId) {
-        // Atualiza transação existente no financeiro
-        const { error: updErr } = await supabase
-          .from("transacoes_financeiras")
-          .update({
-            tipo: "SAIDA",
-            descricao: descTransacao,
-            valor: valorTotal,
-            categoria: "Design/Edição",
-            status: "PAGO",
-            data_transacao: dataTransacao,
-            mes_referencia: mes_competencia,
-          })
-          .eq("id", transacaoId);
-
-        if (updErr) {
-          console.error("[API Fechamento] Erro ao atualizar transação financeira existente:", updErr);
-        }
+        await execute(
+          `UPDATE transacoes_financeiras
+           SET tipo = 'SAIDA', descricao = ?, valor = ?, categoria = 'Design/Edição',
+               status = 'PAGO', data_transacao = ?, mes_referencia = ?
+           WHERE id = ?`,
+          [descTransacao, valorTotal, dataTransacao, mes_competencia, transacaoId]
+        );
       } else {
-        // Verifica se já existe uma transação idêntica para evitar duplicidade
-        const { data: transExistente } = await supabase
-          .from("transacoes_financeiras")
-          .select("id")
-          .eq("tipo", "SAIDA")
-          .eq("mes_referencia", mes_competencia)
-          .ilike("descricao", `%Pagamento Edição de Vídeos - ${editor.nome}%`)
-          .maybeSingle();
+        const transExistente = await queryOne<any>(
+          `SELECT id FROM transacoes_financeiras
+           WHERE tipo = 'SAIDA' AND mes_referencia = ? AND LOWER(descricao) LIKE ?
+           LIMIT 1`,
+          [mes_competencia, `%pagamento edição de vídeos - ${String(editor.nome).toLowerCase()}%`]
+        );
 
         if (transExistente) {
           transacaoId = transExistente.id;
-          await supabase
-            .from("transacoes_financeiras")
-            .update({
-              descricao: descTransacao,
-              valor: valorTotal,
-              categoria: "Design/Edição",
-              status: "PAGO",
-              data_transacao: dataTransacao,
-            })
-            .eq("id", transacaoId);
+          await execute(
+            `UPDATE transacoes_financeiras
+             SET descricao = ?, valor = ?, categoria = 'Design/Edição', status = 'PAGO', data_transacao = ?
+             WHERE id = ?`,
+            [descTransacao, valorTotal, dataTransacao, transacaoId]
+          );
         } else {
-          // Cria nova transação no Financeiro
-          const { data: novaTransacao, error: transErr } = await supabase
-            .from("transacoes_financeiras")
-            .insert({
-              tipo: "SAIDA",
-              descricao: descTransacao,
-              valor: valorTotal,
-              categoria: "Design/Edição",
-              status: "PAGO",
-              data_transacao: dataTransacao,
-              mes_referencia: mes_competencia,
-            })
-            .select("id")
-            .single();
-
-          if (transErr) {
-            console.error("[API Fechamento] Erro ao criar transação financeira:", transErr);
-          } else if (novaTransacao) {
-            transacaoId = novaTransacao.id;
-          }
+          transacaoId = newId();
+          await execute(
+            `INSERT INTO transacoes_financeiras
+               (id, tipo, descricao, valor, categoria, status, origem, data_transacao, mes_referencia)
+             VALUES (?, 'SAIDA', ?, ?, 'Design/Edição', 'PAGO', 'MANUAL', ?, ?)`,
+            [transacaoId, descTransacao, valorTotal, dataTransacao, mes_competencia]
+          );
         }
       }
     } else if (statusAlvo === "PENDENTE" && transacaoId) {
-      // Se revertido para PENDENTE, remove a despesa do financeiro geral
-      await supabase
-        .from("transacoes_financeiras")
-        .delete()
-        .eq("id", transacaoId);
+      await execute(`DELETE FROM transacoes_financeiras WHERE id = ?`, [transacaoId]);
       transacaoId = null;
     }
 
-    const { data: fechamento, error: saveErr } = await supabase
-      .from("fechamentos_editores")
-      .upsert(
-        {
-          editor_id,
-          mes_competencia,
-          qtd_videos: qtdVideos,
-          valor_total: valorTotal,
-          status_pagamento: statusAlvo,
-          pago_em: dataPagamento,
-          comprovante_url: comprovante_url || null,
-          observacoes: observacoes || null,
-          transacao_id: transacaoId,
-        },
-        { onConflict: "editor_id,mes_competencia" }
-      )
-      .select()
-      .single();
+    await execute(
+      `INSERT INTO fechamentos_editores
+         (id, editor_id, mes_competencia, qtd_videos, valor_total, status_pagamento, pago_em, comprovante_url, observacoes, transacao_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         qtd_videos = VALUES(qtd_videos),
+         valor_total = VALUES(valor_total),
+         status_pagamento = VALUES(status_pagamento),
+         pago_em = VALUES(pago_em),
+         comprovante_url = VALUES(comprovante_url),
+         observacoes = VALUES(observacoes),
+         transacao_id = VALUES(transacao_id)`,
+      [
+        newId(),
+        editor_id,
+        mes_competencia,
+        qtdVideos,
+        valorTotal,
+        statusAlvo,
+        toMysqlDatetime(dataPagamento),
+        comprovante_url || null,
+        observacoes || null,
+        transacaoId,
+      ]
+    );
 
-    if (saveErr) {
-      console.error("[API Fechamento] Erro ao salvar status de pagamento:", saveErr);
-      return NextResponse.json({ error: saveErr.message }, { status: 500 });
-    }
+    const fechamento = await queryOne<any>(
+      `SELECT * FROM fechamentos_editores WHERE editor_id = ? AND mes_competencia = ? LIMIT 1`,
+      [editor_id, mes_competencia]
+    );
 
-    // Disparo automático de e-mail informativo aos Sócios (tabela 'socios')
     if (statusAlvo === "PAGO") {
       try {
-        const videosFormatados = concluidas.map((c: any) => ({
+        const videosFormatados = concluidas.map((c) => ({
           titulo: c.titulo,
-          canal: c.condomino?.nome_comercial || "Canal Parceiro",
+          canal: c.canal_nome || "Canal Parceiro",
           valor: Number(c.valor) || 80,
         }));
 
@@ -387,14 +312,11 @@ export async function POST(req: Request) {
           videos: videosFormatados,
         });
       } catch (notifyErr) {
-        console.error("[API Fechamento] Erro ao enviar e-mail de notificação para os sócios:", notifyErr);
+        console.error("[API Fechamento] Erro ao notificar sócios:", notifyErr);
       }
     }
 
-    return NextResponse.json({
-      success: true,
-      fechamento,
-    });
+    return NextResponse.json({ success: true, fechamento });
   } catch (err: any) {
     console.error("[API Fechamento] Exceção:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

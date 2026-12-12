@@ -1,19 +1,13 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
+import { requireAdmin } from "@/lib/auth";
+import { execute, query } from "@/lib/db";
 import { createCustomer, createSubscription, getAsaasApiKey, getAsaasApiUrl } from "@/lib/services/asaas";
 
 export async function POST(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
-    const user = await getAuthenticatedUser(request);
-    if (!user) {
-      return NextResponse.json({ detail: "Acesso não autorizado. Sessão inválida ou expirada." }, { status: 401 });
-    }
-
-    if (!isUserAdmin(user)) {
-      return NextResponse.json({ detail: "Acesso proibido. Apenas administradores podem executar a migração do Asaas." }, { status: 403 });
-    }
-
     const apiKey = getAsaasApiKey();
     const apiUrl = getAsaasApiUrl();
 
@@ -24,27 +18,20 @@ export async function POST(request: Request) {
     let body: any = {};
     try {
       body = await request.json();
-    } catch (_) {}
+    } catch {}
 
     const dryRun = body?.dryRun === true;
     const targetCondominoId = body?.condominoId;
 
-    let query = supabase
-      .from("condominos")
-      .select("id, nome_completo, nome_comercial, email, cnpj_cpf, telefone, status, asaas_id")
-      .neq("status", "INATIVO");
+    const sql = targetCondominoId
+      ? `SELECT id, nome_completo, nome_comercial, email, cnpj_cpf, telefone, status, asaas_id
+         FROM condominos WHERE status <> 'INATIVO' AND id = ?`
+      : `SELECT id, nome_completo, nome_comercial, email, cnpj_cpf, telefone, status, asaas_id
+         FROM condominos WHERE status <> 'INATIVO'`;
 
-    if (targetCondominoId) {
-      query = query.eq("id", targetCondominoId);
-    }
+    const condominos = await query<any>(sql, targetCondominoId ? [targetCondominoId] : []);
 
-    const { data: condominos, error: fetchErr } = await query;
-
-    if (fetchErr) {
-      return NextResponse.json({ detail: `Erro ao listar condôminos: ${fetchErr.message}` }, { status: 500 });
-    }
-
-    if (!condominos || condominos.length === 0) {
+    if (condominos.length === 0) {
       return NextResponse.json({ message: "Nenhum condômino elegível para migração encontrado." });
     }
 
@@ -66,33 +53,18 @@ export async function POST(request: Request) {
       }
 
       try {
-        // 1. Criar novo cliente na conta PJ do Asaas
         const newCustomerId = await createCustomer(
           c.nome_completo,
           c.email,
           c.cnpj_cpf,
           c.telefone || undefined
         );
-
-        // 2. Criar nova assinatura mensal de R$ 100 na conta PJ
         const newSubId = await createSubscription(newCustomerId, 100.0);
 
-        // 3. Atualizar no banco Supabase com o novo asaas_id
-        const { error: updErr } = await supabase
-          .from("condominos")
-          .update({ asaas_id: newCustomerId })
-          .eq("id", c.id);
-
-        if (updErr) {
-          logItem.status = "ERRO_UPDATE_BANCO";
-          logItem.error = updErr.message;
-          logItem.new_customer_id = newCustomerId;
-          logItem.new_subscription_id = newSubId;
-        } else {
-          logItem.status = "SUCESSO";
-          logItem.new_customer_id = newCustomerId;
-          logItem.new_subscription_id = newSubId;
-        }
+        await execute(`UPDATE condominos SET asaas_id = ? WHERE id = ?`, [newCustomerId, c.id]);
+        logItem.status = "SUCESSO";
+        logItem.new_customer_id = newCustomerId;
+        logItem.new_subscription_id = newSubId;
       } catch (err: any) {
         logItem.status = "ERRO_CRIACAO_ASAAS";
         logItem.error = err.message || "Erro desconhecido ao chamar API Asaas";

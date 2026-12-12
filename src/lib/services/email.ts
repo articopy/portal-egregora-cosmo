@@ -1,14 +1,25 @@
 import nodemailer from "nodemailer";
-import { supabase } from "@/lib/supabase";
+import { query } from "@/lib/db";
 
-const host = process.env.SMTP_HOST;
-const port = parseInt(process.env.SMTP_PORT || "465", 10);
-const user = process.env.SMTP_USER;
-const pass = process.env.SMTP_PASS;
-const from = process.env.SMTP_FROM || `"Portal Egrégora" <${user}>`;
-const adminEmails = process.env.ADMIN_EMAILS
-  ? process.env.ADMIN_EMAILS.split(",").map((e) => e.trim()).filter(Boolean)
-  : [];
+function getSmtpConfig() {
+  const host = (process.env.SMTP_HOST || "").trim();
+  const port = parseInt((process.env.SMTP_PORT || "465").trim(), 10);
+  const user = (process.env.SMTP_USER || "").trim();
+  const pass = process.env.SMTP_PASS || "";
+  const rawFrom = (process.env.SMTP_FROM || "").trim();
+  const from = rawFrom
+    ? rawFrom.replace("EgrÃ©gora", "Egrégora")
+    : `"Portal Egrégora" <${user}>`;
+  return { host, port, user, pass, from };
+}
+
+function getAdminEmailsList(): string[] {
+  return process.env.ADMIN_EMAILS
+    ? process.env.ADMIN_EMAILS.split(",").map((e) => e.trim()).filter(Boolean)
+    : [];
+}
+
+const adminEmails = getAdminEmailsList();
 
 interface SendEmailParams {
   to: string | string[];
@@ -17,9 +28,12 @@ interface SendEmailParams {
 }
 
 export async function sendEmail({ to, subject, html }: SendEmailParams) {
+  const { host, port, user, pass, from } = getSmtpConfig();
+
   if (!host || !user || !pass) {
-    console.warn("[SMTP] Configurações de SMTP ausentes. E-mail não enviado.");
-    return null;
+    const missingMsg = "[SMTP] Configurações de SMTP ausentes (SMTP_HOST, SMTP_USER ou SMTP_PASS). E-mail não enviado.";
+    console.warn(missingMsg);
+    throw new Error(missingMsg);
   }
 
   const secure = port === 465;
@@ -32,11 +46,11 @@ export async function sendEmail({ to, subject, html }: SendEmailParams) {
       user,
       pass,
     },
-    // Adding tls rejectUnauthorized false is sometimes needed for custom cpanel/mail servers.
-    // We keep it default, but add a fallback config if needed.
     tls: {
       rejectUnauthorized: false,
     },
+    connectionTimeout: 12000,
+    greetingTimeout: 12000,
   });
 
   try {
@@ -47,7 +61,7 @@ export async function sendEmail({ to, subject, html }: SendEmailParams) {
       html,
     });
     console.log(`[SMTP] E-mail enviado para ${Array.isArray(to) ? to.join(", ") : to}: ${info.messageId}`);
-    return info;
+    return { ...info, success: true };
   } catch (error) {
     console.error("[SMTP] Erro ao enviar e-mail:", error);
     throw error;
@@ -855,14 +869,12 @@ export async function sendSociosEditorPaymentNotification({
   // 1. Obter e-mails dos sócios cadastrados na tabela 'socios' (ativos e com notificar_email = true)
   let recipientEmails: string[] = [];
   try {
-    const { data: sociosDb, error: sociosErr } = await supabase
-      .from("socios")
-      .select("email")
-      .eq("ativo", true)
-      .eq("notificar_email", true);
+    const sociosDb = await query<{ email: string }>(
+      `SELECT email FROM socios WHERE ativo = 1 AND notificar_email = 1`
+    );
 
     if (sociosDb && sociosDb.length > 0) {
-      recipientEmails = sociosDb.map((s: any) => s.email.trim()).filter(Boolean);
+      recipientEmails = sociosDb.map((s) => s.email.trim()).filter(Boolean);
     }
   } catch (err) {
     console.error("[SMTP] Erro ao buscar lista de sócios na tabela:", err);
@@ -973,6 +985,250 @@ export async function sendSociosEditorPaymentNotification({
     to: recipientEmails,
     subject,
     html: getBaseTemplate("Aviso de Pagamento Realizado — Editores", contentHtml),
+  });
+}
+
+/**
+ * Envia link mágico de acesso único (expira em 15 minutos) para login sem senha.
+ */
+export async function sendMagicLinkEmail({
+  email,
+  userName,
+  magicLinkUrl,
+}: {
+  email: string;
+  userName: string;
+  magicLinkUrl: string;
+}) {
+  const subject = "🔑 Seu link de acesso seguro — Portal Egrégora (Cosmo Alma TV)";
+  const contentHtml = `
+    <p style="font-size: 15px; line-height: 1.6; color: #ECE8F5;">
+      Olá, <strong>${userName}</strong>!
+    </p>
+    <p style="font-size: 14px; line-height: 1.6; color: #D1D5DB;">
+      Recebemos uma solicitação de acesso ao <strong>Portal Egrégora</strong> com este e-mail.
+      Clique no botão abaixo para entrar imediatamente (este link é pessoal, de uso único e expira em <strong>15 minutos</strong>):
+    </p>
+    <div style="text-align: center; margin: 28px 0;">
+      <a href="${magicLinkUrl}" style="display: inline-block; background-color: #E2B042; color: #0B0E17; font-weight: bold; text-decoration: none; padding: 14px 28px; border-radius: 8px; font-size: 14px; letter-spacing: 0.5px;">
+        ✨ ENTRAR NO PORTAL EGRÉGORA
+      </a>
+    </div>
+    <p style="font-size: 12px; color: #9CA3AF; line-height: 1.5;">
+      Se você não solicitou este acesso, basta ignorar este e-mail — nenhuma alteração foi feita na sua conta.
+    </p>
+  `;
+
+  return sendEmail({
+    to: email,
+    subject,
+    html: getBaseTemplate("Acesso Seguro ao Portal Egrégora", contentHtml),
+  });
+}
+
+export interface EditorialPautaNotificationItem {
+  formato: string;
+  semana: number;
+  titulo: string;
+  sinopse?: string | null;
+  gancho_inicial?: string | null;
+  referenced_video_title?: string | null;
+  referenced_youtube_video_id?: string | null;
+}
+
+export function formatCompetenciaPtBr(competencia: string): string {
+  const [y, m] = String(competencia || "").split("-");
+  const months = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+  ];
+  const idx = parseInt(m || "0", 10) - 1;
+  if (idx >= 0 && idx < 12 && y) {
+    return `${months[idx]} de ${y}`;
+  }
+  return competencia;
+}
+
+export function buildCreatorStudioAccessUrl(creatorEmail: string): string {
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://portal.cosmoalmatv.com.br").replace(/\/+$/, "");
+  const params = new URLSearchParams({
+    mode: "creator",
+    email: creatorEmail.trim().toLowerCase(),
+    next: "/creator/roteiros",
+  });
+  return `${appUrl}/login?${params.toString()}`;
+}
+
+/**
+ * Formato ideal para WhatsApp: curto, escaneável, com negrito nativo,
+ * lista rápida dos 4 Vídeos Longos + resumo dos 12 Shorts + link direto de acesso.
+ */
+export function buildEditorialCycleWhatsAppMessage({
+  creatorName,
+  creatorEmail,
+  competencia,
+  pautas,
+}: {
+  creatorName: string;
+  creatorEmail: string;
+  competencia: string;
+  pautas: EditorialPautaNotificationItem[];
+}): string {
+  const mesLabel = formatCompetenciaPtBr(competencia);
+  const longs = pautas.filter((p) => p.formato === "long_4_month").sort((a, b) => a.semana - b.semana);
+  const shorts = pautas.filter((p) => p.formato === "short_12_month").sort((a, b) => a.semana - b.semana);
+  const studioUrl = buildCreatorStudioAccessUrl(creatorEmail);
+
+  const lines: string[] = [
+    `✨ *Cosmo Alma TV — Grade Editorial de ${mesLabel} Liberada!*`,
+    "",
+    `Olá, *${creatorName}*! Suas pautas do mês já foram revisadas pela produção e estão prontas no seu Estúdio:`,
+    "",
+  ];
+
+  if (longs.length > 0) {
+    lines.push(`🎬 *Vídeos Longos (${longs.length}):*`);
+    for (const l of longs) {
+      lines.push(`• *Semana ${l.semana}:* ${l.titulo}`);
+    }
+    lines.push("");
+  }
+
+  if (shorts.length > 0) {
+    lines.push(`⚡ *Shorts Inéditos (${shorts.length}):* 3 por semana, já conectados a vídeos publicados do canal para puxar audiência.`);
+    lines.push("");
+  }
+
+  lines.push("📲 *Como acessar (sem precisar de senha):*");
+  lines.push("1. Abra o link abaixo");
+  lines.push("2. Clique em *Enviar Link de Acesso* para receber seu acesso instantâneo no e-mail");
+  lines.push("3. Gere seus roteiros com Teleprompter e clique em *Enviar p/ Edição* ao gravar!");
+  lines.push("");
+  lines.push(`🔗 ${studioUrl}`);
+  lines.push("");
+  lines.push(`📧 _O roteiro completo da grade (títulos, sinopses e conexões) também foi enviado para ${creatorEmail}._`);
+
+  return lines.join("\n");
+}
+
+/**
+ * Formato ideal para E-mail: documento executivo completo da grade mensal (Semanas 1 a 4),
+ * separando Vídeos Longos (com sinopse/gancho) e Shorts (com vídeo referenciado) + acesso direto.
+ * Nunca inclui menção a thumbnail.
+ */
+export async function sendEditorialCycleEmail({
+  creatorName,
+  creatorEmail,
+  competencia,
+  pautas,
+}: {
+  creatorName: string;
+  creatorEmail: string;
+  competencia: string;
+  pautas: EditorialPautaNotificationItem[];
+}) {
+  const mesLabel = formatCompetenciaPtBr(competencia);
+  const longs = pautas.filter((p) => p.formato === "long_4_month").sort((a, b) => a.semana - b.semana);
+  const shorts = pautas.filter((p) => p.formato === "short_12_month").sort((a, b) => a.semana - b.semana);
+  const studioUrl = buildCreatorStudioAccessUrl(creatorEmail);
+
+  const escapeHtml = (s: string | null | undefined) =>
+    String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  const weeksHtml = [1, 2, 3, 4]
+    .map((week) => {
+      const wLongs = longs.filter((p) => p.semana === week);
+      const wShorts = shorts.filter((p) => p.semana === week);
+      if (wLongs.length === 0 && wShorts.length === 0) return "";
+
+      return `
+        <div style="background-color:#111622; border:1px solid #2D3142; border-radius:10px; padding:16px; margin:16px 0;">
+          <div style="color:#E2B042; font-weight:bold; font-size:13px; text-transform:uppercase; letter-spacing:1px; margin-bottom:10px; border-bottom:1px solid #2D3142; padding-bottom:6px;">
+            📅 Semana ${week} — ${mesLabel}
+          </div>
+          ${wLongs
+            .map(
+              (l) => `
+            <div style="margin-bottom:12px; padding:10px 12px; background-color:#1A1D29; border-left:3px solid #E2B042; border-radius:6px;">
+              <div style="font-size:11px; color:#E2B042; font-weight:bold; text-transform:uppercase;">🎬 Vídeo Longo</div>
+              <div style="font-size:15px; font-weight:bold; color:#FFFFFF; margin:4px 0;">${escapeHtml(l.titulo)}</div>
+              ${l.sinopse ? `<div style="font-size:13px; color:#D1D5DB; line-height:1.5;">${escapeHtml(l.sinopse)}</div>` : ""}
+              ${l.gancho_inicial ? `<div style="font-size:12px; color:#FBBF24; margin-top:6px; font-style:italic;">🎯 Gancho: "${escapeHtml(l.gancho_inicial)}"</div>` : ""}
+            </div>
+          `
+            )
+            .join("")}
+          ${wShorts.length > 0 ? `
+            <div style="margin-top:8px;">
+              <div style="font-size:11px; color:#C084FC; font-weight:bold; text-transform:uppercase; margin-bottom:6px;">⚡ Shorts Inéditos (${wShorts.length})</div>
+              <ul style="margin:0; padding-left:18px; color:#ECE8F5; font-size:13px; line-height:1.6;">
+                ${wShorts
+                  .map(
+                    (s) => `
+                  <li style="margin-bottom:6px;">
+                    <strong>${escapeHtml(s.titulo)}</strong>
+                    ${
+                      s.referenced_video_title || (s.referenced_youtube_video_id && s.referenced_youtube_video_id !== "CATALOGO_PENDENTE")
+                        ? `<div style="font-size:11px; color:#A78BFA;">🔗 Conecta ao vídeo: ${escapeHtml(s.referenced_video_title || s.referenced_youtube_video_id)}</div>`
+                        : ""
+                    }
+                  </li>
+                `
+                  )
+                  .join("")}
+              </ul>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    })
+    .filter(Boolean)
+    .join("");
+
+  const contentHtml = `
+    <p>Olá, <strong>${escapeHtml(creatorName)}</strong>!</p>
+    <p>A produção da <strong>Cosmo Alma TV</strong> revisou e liberou sua <strong>Grade Editorial de ${mesLabel}</strong> no Portal Egrégora:</p>
+
+    <table class="details-table">
+      <tr>
+        <th>Competência</th>
+        <td><strong>${mesLabel}</strong> (${competencia})</td>
+      </tr>
+      <tr>
+        <th>Vídeos Longos</th>
+        <td><strong>${longs.length}</strong> pauta(s) focada(s) em retenção e Watch Time</td>
+      </tr>
+      <tr>
+        <th>Shorts Inéditos</th>
+        <td><strong>${shorts.length}</strong> pauta(s) conectadas ao catálogo publicado</td>
+      </tr>
+    </table>
+
+    ${weeksHtml}
+
+    <div style="background-color:#111622; border:1px solid #2D3142; border-radius:10px; padding:16px; margin:22px 0;">
+      <div style="color:#E2B042; font-weight:bold; font-size:13px; margin-bottom:8px;">🚀 Como usar seu Estúdio de Pautas (3 passos):</div>
+      <ol style="margin:0; padding-left:18px; color:#D1D5DB; font-size:13px; line-height:1.7;">
+        <li>Clique no botão dourado abaixo e informe/confirme seu e-mail <strong>${escapeHtml(creatorEmail)}</strong> na aba <strong>Criador</strong> para receber o link de entrada (sem senha).</li>
+        <li>Dentro de <strong>Meu Kanban</strong>, clique em <strong>Gerar Roteiro</strong> (com Teleprompter e exportação em .DOCX/.TXT) ou proponha uma <strong>Nova Ideia Original</strong> com o Copiloto IA.</li>
+        <li>Assim que gravar, clique em <strong>Enviar p/ Edição</strong> para acompanhar em tempo real o andamento com o editor.</li>
+      </ol>
+    </div>
+
+    <div style="text-align:center; margin:28px 0;">
+      <a href="${studioUrl}" style="display:inline-block; background-color:#E2B042; color:#111622; font-weight:bold; text-decoration:none; padding:14px 28px; border-radius:10px; font-size:15px;">
+        ✨ Acessar Meu Estúdio de Pautas
+      </a>
+    </div>
+  `;
+
+  return sendEmail({
+    to: creatorEmail,
+    subject: `✨ Grade Editorial de ${mesLabel} liberada — ${creatorName} | Cosmo Alma TV`,
+    html: getBaseTemplate(`Grade Editorial — ${mesLabel}`, contentHtml),
   });
 }
 

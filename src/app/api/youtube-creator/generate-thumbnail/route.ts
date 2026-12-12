@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser, isUserAdmin } from '@/lib/auth';
+import { buildGeminiGenerateUrl } from '@/lib/agents/gemini-orchestrator';
 
 export async function POST(request: Request) {
   // 1. Validar autenticação e autorização
@@ -85,18 +86,18 @@ export async function POST(request: Request) {
         await new Promise(resolve => setTimeout(resolve, index * 350));
       }
 
-      const imageModels = ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation'];
+      const imageModels = ['gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-2.5-flash-image'];
       let lastError = 'Falha ao gerar imagem.';
 
       for (const imgModel of imageModels) {
-        const nanoBananaUrl = `https://generativelanguage.googleapis.com/v1beta/models/${imgModel}:generateContent?key=${geminiKey}`;
+        const nanoBananaUrl = buildGeminiGenerateUrl(imgModel, geminiKey);
 
         for (let attempt = 1; attempt <= 2; attempt++) {
           const res = await fetch(nanoBananaUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              contents: [{ parts }],
+              contents: [{ role: 'user', parts }],
               ...(imgModel.includes('exp-image-generation')
                 ? { generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }
                 : {})

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
-import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
+import { execute, parseJson, queryOne, toBool } from "@/lib/db";
+import { getAuthenticatedUser, isUserAdmin, requireAdmin } from "@/lib/auth";
 
 export async function GET(
   request: Request,
@@ -9,19 +9,14 @@ export async function GET(
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) {
-      return NextResponse.json({ detail: "Acesso não autorizado. Sessão inválida ou expirada." }, { status: 401 });
+      return NextResponse.json(
+        { detail: "Acesso não autorizado. Sessão inválida ou expirada." },
+        { status: 401 }
+      );
     }
 
     const { id } = await params;
-    const { data: condomino, error } = await supabase
-      .from("condominos")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (error) {
-      return NextResponse.json({ detail: error.message }, { status: 500 });
-    }
+    const condomino = await queryOne<any>(`SELECT * FROM condominos WHERE id = ? LIMIT 1`, [id]);
 
     if (!condomino) {
       return NextResponse.json({ detail: "Condômino não encontrado." }, { status: 404 });
@@ -31,10 +26,17 @@ export async function GET(
     const isOwnRecord = condomino.email?.toLowerCase() === user.email?.toLowerCase();
 
     if (!isAdmin && !isOwnRecord) {
-      return NextResponse.json({ detail: "Acesso proibido. Você não tem permissão para visualizar este perfil." }, { status: 403 });
+      return NextResponse.json(
+        { detail: "Acesso proibido. Você não tem permissão para visualizar este perfil." },
+        { status: 403 }
+      );
     }
 
-    return NextResponse.json(condomino);
+    return NextResponse.json({
+      ...condomino,
+      boas_vindas_enviada: toBool(condomino.boas_vindas_enviada),
+      perfil_editorial: parseJson(condomino.perfil_editorial, null),
+    });
   } catch (err: any) {
     return NextResponse.json({ detail: err.message }, { status: 500 });
   }
@@ -44,29 +46,12 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
-    const user = await getAuthenticatedUser(request);
-    if (!user) {
-      return NextResponse.json({ detail: "Acesso não autorizado. Sessão inválida ou expirada." }, { status: 401 });
-    }
-
-    const isAdmin = isUserAdmin(user);
-    if (!isAdmin) {
-      return NextResponse.json({ detail: "Acesso proibido. Apenas administradores podem excluir condôminos." }, { status: 403 });
-    }
-
     const { id } = await params;
-    
-    // Delete condomino (cascade deletes entregas_video if configured in DB, else manual)
-    const { error } = await supabase
-      .from("condominos")
-      .delete()
-      .eq("id", id);
-
-    if (error) {
-      return NextResponse.json({ detail: error.message }, { status: 500 });
-    }
-
+    await execute(`DELETE FROM condominos WHERE id = ?`, [id]);
     return NextResponse.json({ success: true, message: "Condômino removido com sucesso." });
   } catch (err: any) {
     return NextResponse.json({ detail: err.message }, { status: 500 });
@@ -77,40 +62,41 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
-    const user = await getAuthenticatedUser(request);
-    if (!user) {
-      return NextResponse.json({ detail: "Acesso não autorizado. Sessão inválida ou expirada." }, { status: 401 });
-    }
-
-    const isAdmin = isUserAdmin(user);
-    if (!isAdmin) {
-      return NextResponse.json({ detail: "Acesso proibido. Apenas administradores podem editar condôminos." }, { status: 403 });
-    }
-
     const { id } = await params;
     const body = await request.json();
 
-    const allowedUpdates: any = {};
-    if (body.youtube_id !== undefined) allowedUpdates.youtube_id = body.youtube_id;
-    if (body.status !== undefined) allowedUpdates.status = body.status;
+    const sets: string[] = [];
+    const values: any[] = [];
+    if (body.youtube_id !== undefined) {
+      sets.push("youtube_id = ?");
+      values.push(body.youtube_id);
+    }
+    if (body.status !== undefined) {
+      sets.push("status = ?");
+      values.push(body.status);
+    }
 
-    if (Object.keys(allowedUpdates).length === 0) {
+    if (sets.length === 0) {
       return NextResponse.json({ detail: "Nenhum campo informado para atualização." }, { status: 400 });
     }
 
-    const { data: updated, error } = await supabase
-      .from("condominos")
-      .update(allowedUpdates)
-      .eq("id", id)
-      .select()
-      .single();
+    values.push(id);
+    await execute(`UPDATE condominos SET ${sets.join(", ")} WHERE id = ?`, values);
 
-    if (error) {
-      return NextResponse.json({ detail: error.message }, { status: 500 });
+    const updated = await queryOne<any>(`SELECT * FROM condominos WHERE id = ? LIMIT 1`, [id]);
+    if (!updated) {
+      return NextResponse.json({ detail: "Condômino não encontrado." }, { status: 404 });
     }
 
-    return NextResponse.json(updated);
+    return NextResponse.json({
+      ...updated,
+      boas_vindas_enviada: toBool(updated.boas_vindas_enviada),
+      perfil_editorial: parseJson(updated.perfil_editorial, null),
+    });
   } catch (err: any) {
     return NextResponse.json({ detail: err.message }, { status: 500 });
   }

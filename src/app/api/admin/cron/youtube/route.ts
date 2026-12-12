@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { runWeeklyYoutubeAudit } from "@/lib/services/cron";
+import { requireAdmin } from "@/lib/auth";
 
 export async function POST(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
     let overrides = null;
     try {

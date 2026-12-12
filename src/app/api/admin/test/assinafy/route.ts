@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 import { generateContractDocxBuffer } from "@/lib/services/contract";
 import { createAssinafyDocument } from "@/lib/services/assinafy";
+import { requireAdmin } from "@/lib/auth";
+import { isTestEndpointAllowed } from "@/lib/security";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+  if (!isTestEndpointAllowed()) {
+    return NextResponse.json(
+      { success: false, error: "Endpoint de teste desabilitado em produção." },
+      { status: 403 }
+    );
+  }
   try {
     const testData = {
       nome_completo: "Condômino Teste Assinafy",

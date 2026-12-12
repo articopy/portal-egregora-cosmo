@@ -1,39 +1,25 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { getAsaasBalance } from "@/lib/services/asaas";
-import { supabase } from "@/lib/supabase";
+import { query } from "@/lib/db";
 
 export async function GET(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
-    const user = await getAuthenticatedUser(request);
-    if (!user) {
-      return NextResponse.json({ detail: "Acesso não autorizado. Sessão inválida ou expirada." }, { status: 401 });
-    }
-
-    if (!isUserAdmin(user)) {
-      return NextResponse.json({ detail: "Acesso proibido. Apenas administradores podem consultar o saldo Asaas." }, { status: 403 });
-    }
-
-    // 1. Fetch real bank balance from Asaas API
     const asaasBalanceData = await getAsaasBalance();
 
-    // 2. Fetch all-time system transactions to calculate cumulative reconciled balance
-    const { data: allPagas, error: txError } = await supabase
-      .from("transacoes_financeiras")
-      .select("tipo, valor, status")
-      .eq("status", "PAGO");
+    const allPagas = await query<{ tipo: string; valor: number }>(
+      `SELECT tipo, valor FROM transacoes_financeiras WHERE status = 'PAGO'`
+    );
 
     let totalEntradasAcumulado = 0;
     let totalSaidasAcumulado = 0;
 
-    if (allPagas && !txError) {
-      for (const t of allPagas) {
-        if (t.tipo === "ENTRADA") {
-          totalEntradasAcumulado += Number(t.valor) || 0;
-        } else if (t.tipo === "SAIDA") {
-          totalSaidasAcumulado += Number(t.valor) || 0;
-        }
-      }
+    for (const t of allPagas) {
+      if (t.tipo === "ENTRADA") totalEntradasAcumulado += Number(t.valor) || 0;
+      else if (t.tipo === "SAIDA") totalSaidasAcumulado += Number(t.valor) || 0;
     }
 
     const saldoSistemaAcumulado = totalEntradasAcumulado - totalSaidasAcumulado;

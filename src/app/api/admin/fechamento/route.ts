@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { runMonthlyFinancialSplit } from "@/lib/services/split";
+import { requireAdmin } from "@/lib/auth";
 
 export async function POST(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
     const body = await request.json();
     const mesReferencia = body.mes_referencia;

@@ -1,13 +1,17 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { execute, newId, query, queryOne, toBool, toMysqlDatetime } from "@/lib/db";
 import { sendCreatorWelcomeAndTrainingNotification } from "@/lib/services/email";
-
 import { verifyWebhookSecret } from "@/lib/webhook-auth";
+import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  if (!rateLimit(`webhook-asaas:${getClientIp(request)}`, 60, 60_000)) {
+    return NextResponse.json({ detail: "Limite de requisições excedido." }, { status: 429 });
+  }
   if (!verifyWebhookSecret(request)) {
     return NextResponse.json({ detail: "Não autorizado." }, { status: 401 });
   }
+
   try {
     const payload = await request.json();
     const event = payload.event;
@@ -21,14 +25,12 @@ export async function POST(request: Request) {
       );
     }
 
-    // Search condomino by asaas_id
-    const { data: condomino, error } = await supabase
-      .from("condominos")
-      .select("*")
-      .eq("asaas_id", customerId)
-      .maybeSingle();
+    const condomino = await queryOne<any>(
+      `SELECT * FROM condominos WHERE asaas_id = ? LIMIT 1`,
+      [customerId]
+    );
 
-    if (error || !condomino) {
+    if (!condomino) {
       return NextResponse.json(
         { status: "ignored", detail: "Condômino não encontrado para o cliente Asaas especificado." },
         { status: 200 }
@@ -36,78 +38,64 @@ export async function POST(request: Request) {
     }
 
     if (event === "PAYMENT_RECEIVED" || event === "PAYMENT_CONFIRMED") {
-      const shouldSendWelcome = !condomino.boas_vindas_enviada;
-      const updateData: any = { status: "ATIVO_ADIMPLENTE" };
+      const shouldSendWelcome = !toBool(condomino.boas_vindas_enviada);
       if (shouldSendWelcome) {
-        updateData.boas_vindas_enviada = true;
-        updateData.boas_vindas_enviada_em = new Date().toISOString();
-      }
+        await execute(
+          `UPDATE condominos SET status = 'ATIVO_ADIMPLENTE', boas_vindas_enviada = 1, boas_vindas_enviada_em = ? WHERE id = ?`,
+          [toMysqlDatetime(new Date()), condomino.id]
+        );
 
-      const { error: updateError } = await supabase
-        .from("condominos")
-        .update(updateData)
-        .eq("id", condomino.id);
-
-      if (updateError) throw new Error(updateError.message);
-
-      // Disparar e-mail de boas-vindas com treinamentos obrigatórios SOMENTE 1 VEZ na adesão
-      if (shouldSendWelcome) {
         (async () => {
           try {
-            const { data: mandatoryModules } = await supabase
-              .from("treinamento_modulos")
-              .select("*")
-              .eq("ativo", true)
-              .eq("obrigatorio", true)
-              .order("ordem", { ascending: true });
-
+            const mandatoryModules = await query<any>(
+              `SELECT * FROM treinamento_modulos WHERE ativo = 1 AND obrigatorio = 1 ORDER BY ordem ASC`
+            );
             await sendCreatorWelcomeAndTrainingNotification({
               creator: condomino,
-              mandatoryModules: mandatoryModules || []
+              mandatoryModules,
             });
-            console.log(`[Asaas Webhook] E-mail de boas-vindas e treinamento enviado para: ${condomino.nome_comercial} (${condomino.email})`);
           } catch (mailErr) {
-            console.error("[Asaas Webhook] Erro ao enviar e-mail de boas-vindas do treinamento:", mailErr);
+            console.error("[Asaas Webhook] Erro ao enviar e-mail de boas-vindas:", mailErr);
           }
         })();
+      } else {
+        await execute(`UPDATE condominos SET status = 'ATIVO_ADIMPLENTE' WHERE id = ?`, [
+          condomino.id,
+        ]);
       }
 
-      // Record transaction in cashflow
       const paymentId = payment.id || "";
-      const valorPago = payment.value || 100.0;
+      const valorPago = Number(payment.value) || 100.0;
       const today = new Date();
-      const year = today.getFullYear();
-      const month = String(today.getMonth() + 1).padStart(2, "0");
-      const mes_referencia = `${year}-${month}`;
+      const mes_referencia = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 
       try {
-        let creatorDisplayName = "";
-        if (condomino.nome_comercial && condomino.nome_completo && condomino.nome_comercial !== condomino.nome_completo) {
-          creatorDisplayName = `${condomino.nome_comercial} (${condomino.nome_completo})`;
-        } else {
-          creatorDisplayName = condomino.nome_comercial || condomino.nome_completo || "Criador";
-        }
+        const creatorDisplayName =
+          condomino.nome_comercial && condomino.nome_completo && condomino.nome_comercial !== condomino.nome_completo
+            ? `${condomino.nome_comercial} (${condomino.nome_completo})`
+            : condomino.nome_comercial || condomino.nome_completo || "Criador";
 
-        const { data: existingTx } = await supabase
-          .from("transacoes_financeiras")
-          .select("id")
-          .or(`asaas_id.eq.${paymentId},descricao.ilike.%${paymentId}%`)
-          .limit(1);
+        if (paymentId) {
+          const existingTx = await queryOne<any>(
+            `SELECT id FROM transacoes_financeiras WHERE asaas_id = ? OR LOWER(descricao) LIKE ? LIMIT 1`,
+            [paymentId, `%${String(paymentId).toLowerCase()}%`]
+          );
 
-        if ((!existingTx || existingTx.length === 0) && paymentId) {
-          await supabase
-            .from("transacoes_financeiras")
-            .insert({
-              tipo: "ENTRADA",
-              descricao: `Cota Condominial - ${creatorDisplayName} (Ref Asaas: ${paymentId})`,
-              valor: valorPago,
-              categoria: "Cota Condominial",
-              status: "PENDENTE_APROVACAO",
-              origem: "ASAAS",
-              asaas_id: paymentId,
-              mes_referencia,
-              data_transacao: today.toISOString().split("T")[0]
-            });
+          if (!existingTx) {
+            await execute(
+              `INSERT INTO transacoes_financeiras
+                 (id, tipo, descricao, valor, categoria, status, origem, asaas_id, mes_referencia, data_transacao)
+               VALUES (?, 'ENTRADA', ?, ?, 'Cota Condominial', 'PENDENTE_APROVACAO', 'ASAAS', ?, ?, ?)`,
+              [
+                newId(),
+                `Cota Condominial - ${creatorDisplayName} (Ref Asaas: ${paymentId})`,
+                valorPago,
+                paymentId,
+                mes_referencia,
+                today.toISOString().split("T")[0],
+              ]
+            );
+          }
         }
       } catch (txErr) {
         console.error("Failed to record condomino payment in transacoes_financeiras:", txErr);
@@ -118,13 +106,9 @@ export async function POST(request: Request) {
         message: `Condômino ${condomino.nome_comercial} ativado como adimplente e transação enviada para aprovação.`,
       });
     } else if (event === "PAYMENT_OVERDUE") {
-      // Cláusula 11ª: Suspensão automática por inadimplência
-      const { error: updateError } = await supabase
-        .from("condominos")
-        .update({ status: "SUSPENSO_INADIMPLENCIA" })
-        .eq("id", condomino.id);
-
-      if (updateError) throw new Error(updateError.message);
+      await execute(`UPDATE condominos SET status = 'SUSPENSO_INADIMPLENCIA' WHERE id = ?`, [
+        condomino.id,
+      ]);
 
       return NextResponse.json({
         status: "success",

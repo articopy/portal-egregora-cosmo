@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
 
 interface TituloAlternativo {
   tipo: string;
@@ -120,12 +119,8 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
     if (!creatorId) return;
     setLoading(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const res = await fetch(`/api/condominos/${creatorId}/pautas`, {
-        headers: { Authorization: `Bearer ${token}` }
+        credentials: "include"
       });
 
       if (res.ok) {
@@ -201,10 +196,6 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
     e.preventDefault();
     setSavingDna(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const pilaresArray = dnaForm.pilaresText
         .split("\n")
         .map(p => p.trim())
@@ -221,8 +212,8 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
 
       const res = await fetch(`/api/condominos/${creatorId}/perfil-editorial`, {
         method: "PUT",
+        credentials: "include",
         headers: {
-          Authorization: `Bearer ${token}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify(payload)
@@ -251,13 +242,9 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
   const handleGenerateWeeklyPitch = async () => {
     setGeneratingPitch(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const res = await fetch(`/api/condominos/${creatorId}/pautas`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` }
+        credentials: "include"
       });
 
       if (res.ok) {
@@ -278,14 +265,10 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
   const handleDismissPauta = async (pautaId: string) => {
     if (!confirm("Deseja realmente dispensar esta pauta? Ela será removida da sua visão ativa.")) return;
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const res = await fetch(`/api/condominos/${creatorId}/pautas`, {
         method: "POST",
+        credentials: "include",
         headers: {
-          Authorization: `Bearer ${token}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({ acao: "dispensar", pautaId })
@@ -306,14 +289,10 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
   const handleAcceptAndGenerateScript = async (pautaId: string) => {
     setGeneratingScriptId(pautaId);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const res = await fetch(`/api/condominos/${creatorId}/pautas`, {
         method: "POST",
+        credentials: "include",
         headers: {
-          Authorization: `Bearer ${token}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({ acao: "gerar_roteiro", pautaId })
@@ -366,14 +345,10 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
     if (!editingScriptId) return;
     setSavingScript(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const res = await fetch(`/api/condominos/${creatorId}/roteiros/${editingScriptId}`, {
         method: "PUT",
+        credentials: "include",
         headers: {
-          Authorization: `Bearer ${token}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify(editForm)
@@ -396,13 +371,9 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
   const handleDeleteScript = async (roteiroId: string) => {
     if (!confirm("Tem certeza que deseja excluir este roteiro salvo?")) return;
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const res = await fetch(`/api/condominos/${creatorId}/roteiros/${roteiroId}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
+        credentials: "include"
       });
 
       if (res.ok) {
@@ -417,12 +388,8 @@ export function LaboratorioRoteiros({ creatorId, creatorName }: Props) {
   // Baixar arquivo exportado
   const handleDownloadExport = async (roteiroId: string, format: "txt" | "md" | "docx") => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
-
       const res = await fetch(`/api/condominos/${creatorId}/roteiros/${roteiroId}/export?format=${format}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        credentials: "include"
       });
 
       if (!res.ok) {

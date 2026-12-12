@@ -1,32 +1,32 @@
 import { NextResponse } from "next/server";
 import { fetchChannelStats } from "@/lib/services/youtube";
-import { supabase } from "@/lib/supabase";
+import { queryOne } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  try {
-    // 1. Fetch channel ID from configurations
-    let channelId = "UCEI3LDmVQceZpC0zagt398Q"; // Default fallback
-    
-    const { data, error } = await supabase
-      .from("portal_configs")
-      .select("value")
-      .eq("key", "youtube_channel_id")
-      .maybeSingle();
+export async function GET(request: Request) {
+  const { error } = await requireUser(request);
+  if (error) return error;
 
-    if (!error && data?.value) {
-      channelId = data.value.trim();
+  try {
+    let channelId = "UCEI3LDmVQceZpC0zagt398Q";
+
+    const row = await queryOne<{ value: string }>(
+      `SELECT \`value\` FROM portal_configs WHERE \`key\` = 'youtube_channel_id' LIMIT 1`
+    );
+
+    if (row?.value) {
+      channelId = row.value.trim();
     }
 
-    // 2. Fetch statistics from YouTube service
     const stats = await fetchChannelStats(channelId);
-    
     return NextResponse.json(stats);
   } catch (err: any) {
     console.error("[YouTube Stats API] Error:", err);
-    return NextResponse.json({
-      error: err.message || "Erro desconhecido ao obter estatísticas do YouTube."
-    }, { status: 500 });
+    return NextResponse.json(
+      { error: err.message || "Erro desconhecido ao obter estatísticas do YouTube." },
+      { status: 500 }
+    );
   }
 }

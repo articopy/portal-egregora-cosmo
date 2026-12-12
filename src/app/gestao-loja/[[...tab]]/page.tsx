@@ -3,8 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { supabase } from "@/lib/supabase";
-import { isUserAdmin } from "@/lib/auth";
+import { fetchCurrentUser } from "@/lib/client-auth";
 
 type LojaTab = "projecao" | "premissas";
 
@@ -102,9 +101,9 @@ export default function GestaoLojaPage() {
   useEffect(() => {
     async function checkAuth() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
+        const user = await fetchCurrentUser();
         setCurrentUser(user);
-        if (!user || !isUserAdmin(user)) {
+        if (!user || !user.isAdmin) {
           // Acesso restrito a administradores
           router.push("/");
         }

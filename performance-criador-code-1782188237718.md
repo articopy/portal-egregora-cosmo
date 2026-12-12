@@ -1,3 +1,5 @@
+> **Nota de Status (Dezembro/2026):** Este documento é uma especificação histórica escrita antes da consolidação em **Next.js 16.5 + MySQL 8 (Hostinger)** (não há mais backend FastAPI/SQLAlchemy em produção). A coleta v1 por playlist já está implementada em `src/app/api/condominos/[id]/performance/route.ts` usando **YouTube Data API v3** (views, curtidas, comentários e ranking de vídeos). As métricas privadas de **CTR de impressão** e **retenção aos 30 segundos** dependem de **OAuth 2.0 (YouTube Analytics API)** e foram incorporadas à **Fase 6.3** do [ROADMAP.md](./ROADMAP.md) para alimentar tanto este consultor quanto a **Skill 1 (Métricas & Anti-Duplicidade)** da nova arquitetura de Agentes de IA.
+
 # Documento de Requisitos (PRD)
 ## Funcionalidade: Módulo de Evolução Cósmica (Consultor de Performance Automatizado)
 **Contexto:** Portal Egrégora — Módulo C (Esteira de Conteúdo)

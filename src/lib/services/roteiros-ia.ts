@@ -1,5 +1,6 @@
 // Serviço de Inteligência Artificial: Laboratório de Conteúdo & Roteiros Virais
 // Portal Egrégora (Cosmo Alma TV LTDA)
+import { buildGeminiGenerateUrl } from '@/lib/agents/gemini-orchestrator';
 
 export interface PerfilEditorial {
   nome_programa?: string;
@@ -93,14 +94,14 @@ Responda ESTRITAMENTE em formato JSON com a seguinte estrutura (sem blocos de c�
 }`;
 
   try {
-    const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
     for (const model of models) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+      const url = buildGeminiGenerateUrl(model, geminiKey);
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: 'application/json' }
         })
       });
@@ -176,14 +177,14 @@ Responda ESTRITAMENTE em formato JSON com a seguinte estrutura:
 }`;
 
   try {
-    const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
     for (const model of models) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+      const url = buildGeminiGenerateUrl(model, geminiKey);
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: 'application/json' }
         })
       });

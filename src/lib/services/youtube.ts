@@ -120,3 +120,122 @@ export async function fetchChannelStats(channelId: string): Promise<{
     };
   }
 }
+
+export interface EnrichedYoutubeVideo {
+  youtube_video_id: string;
+  title: string;
+  description: string;
+  published_at: string | null;
+  duration_seconds: number;
+  is_short: boolean;
+  views: number;
+  likes: number;
+  comments: number;
+}
+
+/**
+ * Converte duração ISO 8601 do YouTube (ex: PT1M23S, PT45S, PT1H02M10S) em segundos.
+ */
+export function parseIsoDurationToSeconds(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const match = String(iso).match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!match) return 0;
+  const hours = parseInt(match[1] || "0", 10);
+  const minutes = parseInt(match[2] || "0", 10);
+  const seconds = parseInt(match[3] || "0", 10);
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
+/**
+ * Coleta vídeos da playlist/canal do criador via `playlistItems` e enriquece em lotes de até 50 IDs
+ * usando `videos?part=snippet,contentDetails,statistics` para preencher duração, is_short e métricas.
+ */
+export async function fetchEnrichedPlaylistVideos(
+  playlistOrChannelId: string,
+  maxPages = 3
+): Promise<EnrichedYoutubeVideo[]> {
+  const apiKey = (process.env.YOUTUBE_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new Error("YOUTUBE_API_KEY não configurada no servidor.");
+  }
+
+  let targetPlaylistId = (playlistOrChannelId || "").trim();
+  if (!targetPlaylistId) {
+    throw new Error("ID da playlist/canal do YouTube não configurado para este criador.");
+  }
+  if (targetPlaylistId.startsWith("UC")) {
+    targetPlaylistId = "UU" + targetPlaylistId.substring(2);
+  }
+
+  const videoIds: string[] = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < maxPages; page++) {
+    const url = new URL("https://www.googleapis.com/youtube/v3/playlistItems");
+    url.searchParams.set("key", apiKey);
+    url.searchParams.set("playlistId", targetPlaylistId);
+    url.searchParams.set("part", "snippet,contentDetails");
+    url.searchParams.set("maxResults", "50");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+
+    const res = await fetch(url.toString());
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`YouTube playlistItems erro (${res.status}): ${errText.slice(0, 300)}`);
+    }
+    const data = await res.json();
+    const items = Array.isArray(data.items) ? data.items : [];
+    for (const item of items) {
+      const vid = item?.contentDetails?.videoId || item?.snippet?.resourceId?.videoId;
+      if (vid && !videoIds.includes(vid)) {
+        videoIds.push(vid);
+      }
+    }
+    pageToken = data.nextPageToken;
+    if (!pageToken) break;
+  }
+
+  if (videoIds.length === 0) return [];
+
+  const enriched: EnrichedYoutubeVideo[] = [];
+
+  for (let i = 0; i < videoIds.length; i += 50) {
+    const chunk = videoIds.slice(i, i + 50);
+    const vUrl = new URL("https://www.googleapis.com/youtube/v3/videos");
+    vUrl.searchParams.set("key", apiKey);
+    vUrl.searchParams.set("id", chunk.join(","));
+    vUrl.searchParams.set("part", "snippet,contentDetails,statistics");
+
+    const vRes = await fetch(vUrl.toString());
+    if (!vRes.ok) {
+      const errText = await vRes.text();
+      throw new Error(`YouTube videos erro (${vRes.status}): ${errText.slice(0, 300)}`);
+    }
+    const vData = await vRes.json();
+    const vItems = Array.isArray(vData.items) ? vData.items : [];
+
+    for (const item of vItems) {
+      const title = String(item?.snippet?.title || "").trim();
+      if (!title || title === "Deleted video" || title === "Private video") continue;
+      const durationSeconds = parseIsoDurationToSeconds(item?.contentDetails?.duration);
+      const description = String(item?.snippet?.description || "");
+      const hasShortsTag = /#shorts\b/i.test(`${title} ${description}`);
+      // YouTube Shorts clássicos <= 60s (ou marcados #shorts até 180s)
+      const isShort = (durationSeconds > 0 && durationSeconds <= 65) || (hasShortsTag && durationSeconds <= 180);
+
+      enriched.push({
+        youtube_video_id: String(item.id),
+        title: title.slice(0, 500),
+        description: description.slice(0, 4000),
+        published_at: item?.snippet?.publishedAt || null,
+        duration_seconds: durationSeconds,
+        is_short: isShort,
+        views: parseInt(item?.statistics?.viewCount || "0", 10) || 0,
+        likes: parseInt(item?.statistics?.likeCount || "0", 10) || 0,
+        comments: parseInt(item?.statistics?.commentCount || "0", 10) || 0,
+      });
+    }
+  }
+
+  return enriched;
+}

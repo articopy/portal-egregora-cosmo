@@ -1,11 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
 import { useRouter, usePathname } from "next/navigation";
-import { User } from "@supabase/supabase-js";
+import { ClientAuthUser, fetchCurrentUser, logoutCurrentUser } from "@/lib/client-auth";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { LaboratorioRoteiros } from "@/components/LaboratorioRoteiros";
+import { EstudioPautasV2 } from "@/components/EstudioPautasV2";
 
 // Types
 interface Condomino {
@@ -168,7 +167,8 @@ export default function EgrégoraCMS() {
   const hasLoggedAccess = React.useRef<string | null>(null);
 
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<ClientAuthUser | null>(null);
+  const [contractDownloadToken, setContractDownloadToken] = useState<string>("");
   const [userRole, setUserRole] = useState<"admin" | "creator" | null>(null);
   useEffect(() => {
     if (activeTab === "financeiro" && userRole === "admin") {
@@ -208,13 +208,9 @@ export default function EgrégoraCMS() {
     setLoadingPixQr(true);
     setPixQrCode(null);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/condominos/${creatorId}/pix-qr`, {
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -234,13 +230,9 @@ export default function EgrégoraCMS() {
     if (!creatorId) return;
     setLoadingPerformance(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/condominos/${creatorId}/performance`, {
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -268,15 +260,9 @@ export default function EgrégoraCMS() {
 
   const fetchYoutubeStats = async () => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) {
-        return;
-      }
 
       const res = await fetch(`${API_BASE_URL}/api/admin/youtube-stats`, {
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -365,7 +351,7 @@ export default function EgrégoraCMS() {
       if (typeof window !== "undefined" && (window as any).turnstile) {
         try {
           container.innerHTML = "";
-          const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "0x4AAAAAADsKeZPzqYxHSqGd";
+          const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
           
           turnstileWidgetId.current = (window as any).turnstile.render(container, {
             sitekey: siteKey,
@@ -439,14 +425,11 @@ export default function EgrégoraCMS() {
     e.preventDefault();
     setIsSavingConfigs(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
 
       const res = await fetch(`${API_BASE_URL}/api/configs`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify(editConfigs)
       });
@@ -490,13 +473,9 @@ export default function EgrégoraCMS() {
   const fetchConvites = async () => {
     try {
       setLoadingConvites(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/convites`, {
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -514,18 +493,11 @@ export default function EgrégoraCMS() {
     e.preventDefault();
     try {
       setGerandoConvite(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) {
-        alert("Sessão expirada. Faça login novamente.");
-        return;
-      }
 
       const res = await fetch(`${API_BASE_URL}/api/admin/convites`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({
           nome_destinatario: novoConviteNome,
@@ -557,14 +529,10 @@ export default function EgrégoraCMS() {
   const handleDeletarConvite = async (id: string) => {
     if (!confirm("Deseja realmente revogar este convite de onboarding?")) return;
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/convites?id=${id}`, {
         method: "DELETE",
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -598,12 +566,9 @@ export default function EgrégoraCMS() {
     setIsTestingZapSign(true);
     setTestZapSignResult(null);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
       const res = await fetch(`${API_BASE_URL}/api/admin/test/assinafy`, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       const data = await res.json();
@@ -625,12 +590,9 @@ export default function EgrégoraCMS() {
     setIsTestingAsaas(true);
     setTestAsaasResult(null);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
       const res = await fetch(`${API_BASE_URL}/api/admin/test/asaas`, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       const data = await res.json();
@@ -652,13 +614,10 @@ export default function EgrégoraCMS() {
     setIsTestingYoutube(true);
     setTestYoutubeResult(null);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
       const res = await fetch(`${API_BASE_URL}/api/admin/test/youtube`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({ youtubeChannelId: testYoutubeChannelId })
       });
@@ -680,18 +639,11 @@ export default function EgrégoraCMS() {
   // Initialize data from API
   const fetchCondominos = async () => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      
-      const headers: HeadersInit = {};
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      } else {
+      const res = await fetch(`${API_BASE_URL}/api/condominos`, { credentials: "include" });
+      if (res.status === 401) {
         setCondominos([]);
         return;
       }
-
-      const res = await fetch(`${API_BASE_URL}/api/condominos`, { headers });
       if (res.ok) {
         const data = await res.json();
         const mapped = data.map((c: any) => ({
@@ -724,15 +676,8 @@ export default function EgrégoraCMS() {
 
   const fetchFechamentos = async () => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) {
-        setFechamentos([]);
-        return;
-      }
       const res = await fetch(`${API_BASE_URL}/api/admin/fechamentos`, {
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -747,17 +692,10 @@ export default function EgrégoraCMS() {
   const fetchTransacoes = async (mes?: string) => {
     try {
       setFinanceiroLoading(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) {
-        setTransacoes([]);
-        return;
-      }
       const targetMes = mes !== undefined ? mes : filtroMes;
       const url = `${API_BASE_URL}/api/admin/financeiro${targetMes ? `?mes=${targetMes}` : ""}`;
       const res = await fetch(url, {
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -787,14 +725,13 @@ export default function EgrégoraCMS() {
         last6.push({ mesKey, label, total: 0 });
       }
 
-      const { data, error } = await supabase
-        .from("transacoes_financeiras")
-        .select("valor, categoria, mes_referencia, status, tipo")
-        .eq("tipo", "SAIDA")
-        .eq("status", "PAGO");
+      const res = await fetch(`${API_BASE_URL}/api/admin/financeiro?tipo=SAIDA&status=PAGO`, {
+        credentials: "include",
+      });
+      const data = res.ok ? await res.json() : null;
 
-      if (!error && data) {
-        const trafficTx = data.filter(t => 
+      if (Array.isArray(data)) {
+        const trafficTx = data.filter((t: any) =>
           t.categoria && (
             t.categoria.toLowerCase().includes("tráfego") ||
             t.categoria.toLowerCase().includes("trafego") ||
@@ -804,8 +741,8 @@ export default function EgrégoraCMS() {
 
         const mapped = last6.map(m => {
           const sum = trafficTx
-            .filter(t => t.mes_referencia === m.mesKey)
-            .reduce((acc, curr) => acc + (Number(curr.valor) || 0), 0);
+            .filter((t: any) => t.mes_referencia === m.mesKey)
+            .reduce((acc: number, curr: any) => acc + (Number(curr.valor) || 0), 0);
           return { ...m, total: sum };
         });
         setHistoricoTrafego(mapped);
@@ -825,15 +762,11 @@ export default function EgrégoraCMS() {
     }
     try {
       setNovaTransacaoLoading(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({
           tipo: novaTransacaoTipo,
@@ -866,14 +799,10 @@ export default function EgrégoraCMS() {
   const handleDeleteTransaction = async (id: string) => {
     if (!confirm("Tem certeza que deseja excluir esta transação?")) return;
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/${id}`, {
         method: "DELETE",
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
 
@@ -891,16 +820,12 @@ export default function EgrégoraCMS() {
 
   const handleToggleTransactionStatus = async (id: string, currentStatus: string) => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const newStatus = currentStatus === "PAGO" ? "PENDENTE_APROVACAO" : "PAGO";
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/${id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({ status: newStatus })
       });
@@ -918,9 +843,6 @@ export default function EgrégoraCMS() {
 
   const handleAprovarTransaction = async (id: string, categoria?: string) => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const bodyData: any = { status: "PAGO" };
       if (categoria) bodyData.categoria = categoria;
@@ -929,7 +851,6 @@ export default function EgrégoraCMS() {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify(bodyData)
       });
@@ -948,15 +869,11 @@ export default function EgrégoraCMS() {
   const handleRejeitarTransaction = async (id: string) => {
     if (!confirm("Deseja realmente rejeitar esta movimentação? ela não será contabilizada no caixa.")) return;
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/${id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({ status: "REJEITADO" })
       });
@@ -974,15 +891,11 @@ export default function EgrégoraCMS() {
 
   const handleUpdateTransactionCategory = async (id: string, newCategory: string) => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/${id}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({ categoria: newCategory })
       });
@@ -1004,12 +917,9 @@ export default function EgrégoraCMS() {
   const fetchAsaasBalance = async () => {
     try {
       setLoadingAsaasBalance(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/asaas-balance`, {
-        headers: { "Authorization": `Bearer ${token}` }
+        credentials: "include"
       });
       if (res.ok) {
         const data = await res.json();
@@ -1025,14 +935,10 @@ export default function EgrégoraCMS() {
   const handleSincronizarAsaas = async () => {
     try {
       setSyncingAsaas(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/sincronizar-asaas`, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${token}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({ mes: filtroMes })
@@ -1058,14 +964,10 @@ export default function EgrégoraCMS() {
     if (!confirm("Deseja executar a auditoria anti-duplicidade? Isso removerá cobranças/cotas duplicadas antigas no banco de dados.")) return;
     try {
       setDeduplicandoLoading(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/deduplicar`, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${token}`,
           "Content-Type": "application/json"
         }
       });
@@ -1089,17 +991,10 @@ export default function EgrégoraCMS() {
     if (!confirm("Deseja migrar os condôminos ativos para a nova conta PJ do Asaas (Cosmo Alma TV LTDA)?\n\nIsso criará os clientes e as assinaturas de R$ 100/mês na nova conta PJ e atualizará o portal com os novos IDs.")) return;
     try {
       setMigratingAsaas(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) {
-        alert("Sessão expirada. Faça login novamente.");
-        return;
-      }
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/migrar-asaas-pj`, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${token}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({ dryRun: false })
@@ -1156,13 +1051,9 @@ export default function EgrégoraCMS() {
   const fetchCategorias = async () => {
     try {
       setCategoriasLoading(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/categorias`, {
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
@@ -1181,15 +1072,11 @@ export default function EgrégoraCMS() {
     if (!novaCategoriaNome.trim()) return;
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/categorias`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({
           nome: novaCategoriaNome,
@@ -1214,14 +1101,10 @@ export default function EgrégoraCMS() {
     if (!confirm("Tem certeza que deseja excluir esta categoria?")) return;
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) return;
 
       const res = await fetch(`${API_BASE_URL}/api/admin/financeiro/categorias/${id}`, {
         method: "DELETE",
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
 
@@ -1238,18 +1121,8 @@ export default function EgrégoraCMS() {
 
 
 
-  const determineUserRoleAndCreator = async (user: User) => {
-    console.log("[Egrégora Debug] determineUserRoleAndCreator chamado com usuário:", user.email, "metadata:", user.user_metadata);
-    const adminEmails = [
-      "admin@portal.cosmoalmatv.com.br",
-      "alexandre.p@portal.cosmoalmatv.com.br",
-      "marcos.caram@portal.cosmoalmatv.com.br",
-      "carlos.falcon@portal.cosmoalmatv.com.br"
-    ];
-    const isAdmin = adminEmails.includes(user.email || "") || 
-                    user.user_metadata?.role === "admin";
-    
-    console.log("[Egrégora Debug] isAdmin:", isAdmin, "hasLoggedAccess.current:", hasLoggedAccess.current);
+  const determineUserRoleAndCreator = async (user: ClientAuthUser) => {
+    const isAdmin = Boolean(user.isAdmin);
 
     if (isAdmin) {
       setUserRole("admin");
@@ -1278,18 +1151,21 @@ export default function EgrégoraCMS() {
       }
     } else {
       setUserRole("creator");
-      setActiveTab("creator");
-      
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const token = session?.access_token;
-        const headers: HeadersInit = {};
-        if (token) {
-          headers["Authorization"] = `Bearer ${token}`;
+      setActiveTabState("creator");
+      if (typeof window !== "undefined") {
+        const segs = window.location.pathname.split("/").filter(Boolean);
+        if (segs[0] !== "creator") {
+          routerNav.push("/creator/roteiros");
+        } else if (segs[1] === "gerais" || segs[1] === "cosmica" || segs[1] === "roteiros" || segs[1] === "onboarding") {
+          setCreatorSubTabState(segs[1]);
         }
+      }
+
+      try {
+        const headers: HeadersInit = {};
 
         console.log("[Egrégora Debug] Buscando condôminos da API...");
-        const res = await fetch(`${API_BASE_URL}/api/condominos`, { headers });
+        const res = await fetch(`${API_BASE_URL}/api/condominos`, { headers, credentials: "include" });
         if (res.ok) {
           const data = await res.json();
           console.log("[Egrégora Debug] Total condôminos retornados:", data.length);
@@ -1334,7 +1210,7 @@ export default function EgrégoraCMS() {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await logoutCurrentUser();
     setCurrentUser(null);
     setUserRole(null);
     setAssociatedCreator(null);
@@ -1394,50 +1270,41 @@ export default function EgrégoraCMS() {
     }
 
     const checkSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        setCurrentUser(session.user);
-        await determineUserRoleAndCreator(session.user);
-        fetchTransacoes();
-        fetchAsaasBalance();
+      const user = await fetchCurrentUser();
+      if (user) {
+        setCurrentUser(user);
+        await determineUserRoleAndCreator(user);
+        fetchCondominos();
+        fetchYoutubeStats();
+        if (user.isAdmin) {
+          fetchFechamentos();
+          fetchTransacoes();
+          fetchHistoricoTrafego();
+          fetchAsaasBalance();
+          fetchCategorias();
+          fetchSystemLogs();
+        }
       } else {
         setCurrentUser(null);
         setUserRole(null);
         setAssociatedCreator(null);
+        if (typeof window !== "undefined") {
+          const curPath = window.location.pathname || "/";
+          if (curPath.startsWith("/creator")) {
+            routerNav.replace(`/login?mode=creator&next=${encodeURIComponent(curPath)}`);
+            return;
+          }
+          if (curPath.startsWith("/admin") || curPath.startsWith("/financeiro")) {
+            routerNav.replace(`/login?next=${encodeURIComponent(curPath)}`);
+            return;
+          }
+        }
         setActiveTab("onboarding");
       }
     };
 
     checkSession();
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (session?.user) {
-        setCurrentUser(session.user);
-        await determineUserRoleAndCreator(session.user);
-        fetchTransacoes();
-        fetchAsaasBalance();
-      } else {
-        setCurrentUser(null);
-        setUserRole(null);
-        setAssociatedCreator(null);
-        setActiveTab("onboarding");
-      }
-    });
-
-    fetchCondominos();
-    fetchFechamentos();
-    fetchTransacoes();
-    fetchHistoricoTrafego();
-    fetchAsaasBalance();
-    fetchCategorias();
     fetchConfigs();
-    fetchYoutubeStats();
-    fetchSystemLogs();
-
-
-    return () => {
-      subscription.unsubscribe();
-    };
   }, []);
 
   const saveState = (updatedCondominos: Condomino[], updatedLogs: LogEntry[]) => {
@@ -1448,18 +1315,11 @@ export default function EgrégoraCMS() {
 
   const fetchSystemLogs = async () => {
     try {
-      const { data, error } = await supabase
-        .from("system_logs")
-        .select("*")
-        .order("timestamp", { ascending: false })
-        .limit(50);
+      const res = await fetch(`${API_BASE_URL}/api/admin/logs`, { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json();
 
-      if (error) {
-        console.error("Erro ao carregar logs do banco:", error);
-        return;
-      }
-
-      if (data) {
+      if (Array.isArray(data)) {
         const formattedLogs: LogEntry[] = data.map((log: any) => ({
           id: log.id,
           timestamp: new Date(log.timestamp).toLocaleTimeString("pt-BR"),
@@ -1474,14 +1334,13 @@ export default function EgrégoraCMS() {
   };
 
   const addLog = async (tipo: LogEntry["tipo"], mensagem: string, _currentCondominos?: any) => {
-    console.log("[Egrégora Debug] addLog chamado. Tipo:", tipo, "Mensagem:", mensagem);
     const newLog: LogEntry = {
       id: "log-" + Date.now(),
       timestamp: new Date().toLocaleTimeString(),
       tipo,
       mensagem
     };
-    
+
     setLogs(prev => {
       const isDuplicate = prev.length > 0 && prev[0].mensagem === mensagem;
       if (isDuplicate) return prev;
@@ -1489,12 +1348,13 @@ export default function EgrégoraCMS() {
     });
 
     try {
-      const { error } = await supabase
-        .from("system_logs")
-        .insert({ tipo, mensagem });
-      if (error) {
-        console.error("Erro ao inserir log no banco:", error);
-      } else {
+      const res = await fetch(`${API_BASE_URL}/api/admin/logs`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tipo, mensagem }),
+      });
+      if (res.ok) {
         await fetchSystemLogs();
       }
     } catch (err) {
@@ -1504,14 +1364,11 @@ export default function EgrégoraCMS() {
 
   const handleSavePlaylistId = async (id: string, playlistId: string) => {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
 
       const res = await fetch(`${API_BASE_URL}/api/condominos/${id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({ youtube_id: playlistId })
       });
@@ -1578,13 +1435,10 @@ export default function EgrégoraCMS() {
     }
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
 
       const res = await fetch(`${API_BASE_URL}/api/condominos/${id}`, {
         method: "DELETE",
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
 
@@ -1747,10 +1601,7 @@ export default function EgrégoraCMS() {
     setFormErrors({});
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers["Authorization"] = `Bearer ${token}`;
 
       const res = await fetch(`${API_BASE_URL}/api/condominos`, {
         method: "POST",
@@ -1821,6 +1672,9 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
       `;
 
       setGeneratedContractText(contractText);
+      if (created.contract_download_token) {
+        setContractDownloadToken(created.contract_download_token);
+      }
       setFormData(prev => ({ 
         ...prev, 
         currentCreatedId: created.id,
@@ -1839,13 +1693,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
     if (!createdId) return;
 
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
 
       const res = await fetch(`${API_BASE_URL}/api/condominos/${createdId}/assinar`, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${token}`
         }
       });
 
@@ -1890,7 +1741,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
       localStorage.removeItem("egregora_condominos");
       localStorage.removeItem("egregora_logs");
       try {
-        await supabase.from("system_logs").delete().neq("tipo", "INEXISTENTE");
+        await fetch(`${API_BASE_URL}/api/admin/logs`, {
+          method: "DELETE",
+          credentials: "include",
+        });
         setCondominos(DEFAULT_CONDOMINOS);
         addLog("SISTEMA", "Banco de dados restaurado aos padrões do PRD.");
         alert("Banco restaurado!");
@@ -1903,13 +1757,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
   const handleRunClosing = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || "";
       const res = await fetch(`${API_BASE_URL}/api/admin/fechamento`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
         },
         body: JSON.stringify({
           mes_referencia: closingMonth,
@@ -2163,6 +2014,21 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   </button>
                 )}
 
+                {/* Gestão de Pautas IA V2 tab */}
+                {userRole === "admin" && (
+                  <button
+                    onClick={() => { router.push('/gestao-pautas'); setIsMobileMenuOpen(false); }}
+                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center justify-between gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20 group"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span>🧠</span> GESTÃO DE PAUTAS IA
+                    </div>
+                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40 rounded-full group-hover:bg-[#E2B042] group-hover:text-black transition-colors">
+                      V2
+                    </span>
+                  </button>
+                )}
+
                 {/* Otimizador tab */}
                 {userRole === "admin" && (
                   <button
@@ -2343,13 +2209,14 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                           return;
                         }
                         try {
-                          const { error } = await supabase.auth.signInWithOtp({
-                            email: condominoEmail,
-                            options: {
-                              emailRedirectTo: `${window.location.origin}/`,
-                            },
+                          const res = await fetch(`${API_BASE_URL}/api/auth/magic-link`, {
+                            method: "POST",
+                            credentials: "include",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ email: condominoEmail }),
                           });
-                          if (error) throw error;
+                          const data = await res.json().catch(() => ({}));
+                          if (!res.ok) throw new Error(data.detail || "Falha ao enviar link.");
                           alert(`Link de acesso mágico enviado para ${condominoEmail}! Verifique sua caixa de entrada.`);
                         } catch (err: any) {
                           alert(`Erro ao enviar link de acesso: ${err.message}`);
@@ -2370,7 +2237,9 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
                 <div className="mb-6">
                   <a
-                    href={`${API_BASE_URL}/api/condominos/${selectedCreatorId}/contrato`}
+                    href={`${API_BASE_URL}/api/condominos/${selectedCreatorId}/contrato${
+                      contractDownloadToken ? `?token=${encodeURIComponent(contractDownloadToken)}` : ""
+                    }`}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-2 px-4 py-2 border border-[#E2B042]/40 rounded-lg text-xs font-semibold text-[#E2B042] hover:bg-[#E2B042]/10 transition-all cursor-pointer"
@@ -4943,7 +4812,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
             )}
 
             {(() => {
-              const current = condominos.find(c => c.id === selectedCreatorId);
+              const current = condominos.find(c => c.id === selectedCreatorId) || associatedCreator;
               if (!current) return <p className="text-center text-gray-400 text-sm">Nenhum criador selecionado.</p>;
 
               const isEligible = current.status_operacional === "ATIVO_ADIMPLENTE";
@@ -5523,7 +5392,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     )}
 
                     {creatorSubTab === "roteiros" && (
-                      <LaboratorioRoteiros
+                      <EstudioPautasV2
                         creatorId={current.id}
                         creatorName={current.nome_comercial}
                       />

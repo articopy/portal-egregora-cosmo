@@ -1,123 +1,163 @@
-Este é um passo fundamental. As logomarcas fornecidas para a **Cosmo Alma TV** não são apenas gráficos; elas encerram a identidade cósmica, mística e esotérica do projeto. O System Design Document (SDD) agora deve beber diretamente dessa fonte visual para que a interface de software não seja apenas funcional, mas uma extensão da própria alma do canal.
+# `design.md` — Arquitetura do Sistema, Engenharia de Dados & Design System
 
-As logomarcas nos dão diretrizes claras:
-
-* **A Egrégora Visual:** Nebulosas Místicas, Astrologia Geométrica, Geometria Sagrada.
-* **Paleta Mística:** Roxo Nebulosa Profundo, Azul Cósmico, Ouro Místico texturizado/metálico (para destaques e status ativos).
-* **Tipografia:** "COSMO ALMA" em Sans-Serif limpa e "TV" em uma fonte decorativa mística texturizada.
-
-Aqui está o arquivo `DESIGN.md` inteiramente revisado e inspirado pelas logomarcas:
+**Sistema:** Portal Egrégora — Cosmo Alma TV LTDA  
+**Versão:** 2.0 (Produção Next.js 16.5 + MySQL 8 Hostinger + Preparação para Agentes de IA)  
+**Última Atualização:** Dezembro de 2026  
 
 ---
 
-# `DESIGN.md` — Documento de Design de Projeto e Arquitetura Mística Cosmo Alma TV
+## 1. Visão Geral da Arquitetura Atual (Produção)
 
-## 1. Visão Geral do Sistema (A Egrégora Operacional)
+O Portal Egrégora opera como um **monólito modular full-stack em Next.js 16.5 (App Router)** hospedado em **Hostinger Node.js Web App (Phusion Passenger)** com banco de dados relacional **MySQL 8** local na Hostinger (`127.0.0.1:3306`) e storage protegido em sistema de arquivos (`./storage/treinamentos`).
 
-O Sistema de Gestão da **Cosmo Alma TV** é um Portal de Egrégora Operacional, uma plataforma SaaS voltada para a gestão de um "Condomínio Audiovisual Místico". A aplicação centraliza o ciclo de vida do condômino criador parceiro, desde o Portal de Onboarding, geração automática e assinatura de Contratos Cósmicos (V2), controle financeiro integrado ao Asaas e monitoramento automatizado de metas de postagens de vídeos (integração YouTube Analytics).
+```text
+                    ┌─────────────────────────────────────────┐
+                    │   BROWSER (Admin / Produção / Criador)  │
+                    │  Dark/Light Místico • React 19 • TW v4  │
+                    └────────────────────┬────────────────────┘
+                                         │ HTTPS + Cookie HttpOnly (egregora_session)
+                                         ▼
+                    ┌─────────────────────────────────────────┐
+                    │       src/proxy.ts (Next.js 16)         │
+                    │  • Valida sessão em /api/admin/*        │
+                    │  • Aplica Cache-Control: no-store       │
+                    └────────────────────┬────────────────────┘
+                                         ▼
+        ┌────────────────────────────────────────────────────────────────┐
+        │             NEXT.JS 16.5 APP ROUTER (Hostinger Passenger)      │
+        │                                                                │
+        │  UI Pages:                      API Route Handlers (50+):      │
+        │  • /[[...tab]] (Core CMS)       • /api/auth/*                  │
+        │  • /login                       • /api/condominos/*            │
+        │  • /treinamentos (LMS)          • /api/admin/*                 │
+        │  • /gestao-editores             • /api/treinamentos/*          │
+        │  • /gestao-loja                 • /api/webhooks/{asaas,assinafy}│
+        │  • /otimizador-youtube          • /api/gemini/generate         │
+        │                                 • /api/youtube-creator/*       │
+        │                                 • /api/descript/*              │
+        ├────────────────────────────────────────────────────────────────┤
+        │  CAMADA DE DOMÍNIO & SEGURANÇA (src/lib/)                      │
+        │  db.ts │ auth.ts │ storage.ts │ security.ts │ rate-limit.ts    │
+        │  webhook-auth.ts │ services/{asaas,assinafy,contract,cron,     │
+        │                              email,roteiros-ia,split,youtube}  │
+        └──────────────┬───────────────────────────┬─────────────────────┘
+                       │                           │
+       ┌───────────────┴──────────────┐    ┌───────┴──────────────────────────┐
+       ▼                              ▼    ▼                                  ▼
+┌──────────────┐            ┌──────────────────┐               ┌──────────────────────────┐
+│   MySQL 8    │            │  Storage Disco   │               │    Integrações Externas  │
+│ (21 tabelas) │            │  ./storage/      │               │ • Asaas v3 (Financeiro)  │
+│  Hostinger   │            │  treinamentos/   │               │ • Assinafy v1 (Contratos)│
+└──────────────┘            └──────────────────┘               │ • YouTube Data API v3    │
+                                                               │ • Google Gemini API      │
+                                                               │ • Descript API           │
+                                                               │ • SMTP Hostinger         │
+                                                               │ • Cloudflare Turnstile   │
+                                                               └──────────────────────────┘
+```
+
+### Decisões Arquiteturais Consolidadas
+- **Desacoplamento 100% do Supabase:** Zero dependências de `@supabase/supabase-js` no código de produção; banco, auth e storage residem integralmente na infraestrutura Hostinger.
+- **Auto-inicialização Segura (`src/lib/db.ts` + `server.js`):** O schema (`database/mysql_schema.sql`) e o seed inicial (protegido pela flag `portal_configs.key = 'initial_seed_v1_applied'`) são verificados sob demanda sem sobrescrever dados existentes.
+- **Segurança por Padrão:**
+  - Sessões com token aleatório armazenado apenas como hash SHA-256 (`auth_sessions`) e cookie `HttpOnly; Secure; SameSite=Lax`.
+  - Senhas de gestão com `scrypt` (`salt:hash`); criadores autenticam via Magic Link enviado por SMTP (`auth_magic_links`).
+  - Webhooks (`Asaas` via header `asaas-access-token` e `Assinafy` via query `?secret=...`) operam em modo **fail-closed** (`WEBHOOK_SECRET_REQUIRED=true`).
+  - Downloads de contratos usam tokens HMAC com expiração; anexos de treinamento passam por rota autenticada (`/api/treinamentos/arquivos/[filename]`) com validação contra path traversal.
+  - Scraping de URLs de referência no Otimizador YouTube usa `safeFetchExternalHtml` (`src/lib/security.ts`) bloqueando loopback, RFC1918, link-local, metadados cloud e redirecionamentos.
 
 ---
 
-## 2. Identidade Visual & UI/UX (Design System Inspiração Mística)
+## 2. Identidade Visual & Design System (Mística Corporativa)
 
-### Paleta de Cores Mística Cósmica
+Inspirada nas logomarcas oficiais da **Cosmo Alma TV** (nebulosas, geometria sagrada e contraste dourado metálico), com suporte adicional a tema claro via `ThemeToggle` / `ThemeContext`:
 
-Inspirada diretamente nas logomarcas e nos fundos de nebulosa:
-
-* **Background Primário (Deep Space):** `#111622` (O azul-escuro profundo do cosmos). Utilizado como fundo de toda a aplicação.
-* **Superfícies/Cards (Myst Mist Nebula):** `#1A1D29` (Um roxo místico escuro profundo, ligeiramente mais claro que o fundo principal, para contêineres de conteúdo).
-* **Texto Primário (Stellar White):** `#FFFFFF` (O branco das estrelas, para textos funcionais e legíveis).
-* **Cor de Destaque Primária (Ouro Místico):** `#E2B042` ou `#D69E2E` (Um dourado místico texturizado/metálico, inspirado no ouro místico das logos. Utilizar para botões principais, status ativos e medalhas de destaque).
-* **Status de Sucesso/Adimplência:** `#38A169` (Verde Esmeralda Místico).
-* **Status de Perigo/Inadimplência/Suspenso:** `#E53E3E` (Vermelho Rubi Místico).
+### Paleta Dark Mode Padrão
+- **Background Primário (Deep Space):** `#111622`
+- **Superfícies / Cards (Nebula Mist):** `#1A1D29`
+- **Texto Primário (Stellar White):** `#FFFFFF`
+- **Destaque Primário (Ouro Místico):** `#E2B042` / `#D69E2E` (CTAs, status ativos, badges)
+- **Sucesso / Adimplência:** `#38A169` (Verde Esmeralda)
+- **Alerta / Inadimplência / Bloqueio:** `#E53E3E` (Vermelho Rubi)
 
 ### Tipografia
-
-Inspirada na dicotomia sans-serif limpa e mística decorativa das logos:
-
-* **Títulos Primários:** `Josefin Sans` ou `Poiret One` (Sans-serif limpa e moderna, emulando "COSMO ALMA" na logo. Usar Ouro Místico para os títulos principais).
-* **Corpo do Texto:** `Inter`, `Arial` ou `Josefin Sans` (Manter sans-serif limpa para legibilidade funcional).
-* **Títulos de Seção Mística (Opcional):** `Auras` ou `Cormorant Garamond` (Fonte decorativa para lembrar o "TV" na logo, se a plataforma de interface permitir sem quebrar a legibilidade funcional. Evitar para textos de controle).
+- **Títulos:** `Josefin Sans` (carregada via `next/font/google`)
+- **Corpo e Controles:** `Inter`
 
 ---
 
-## 3. Arquitetura Funcional (Módulos da Egrégora)
+## 3. Mapa de Interfaces (Frontend Routes)
 
-```
-       [ WEB PORTAL / DASHBOARD MÍSTICO ]
-         (React / Flutter / HTML)
-                    │
-                    ▼
-       [ CAMADA DE EVENTOS / CONTROLADORES ]
-             (Antigravity / FastAPI)
-       ┌────────────┼────────────┐
-       ▼            ▼            ▼
-[Portal Onboarding] [Módulo Asaas] [Esteira YouTube]
-[Contratos Docx] [Assinaturas] [Analytics API]
-
-```
-
-### Módulo A: O Portal do Criador & Contratos Cósmicos
-
-1. **Formulário de Entrada:** O usuário preenche dados como Nome Comercial, Razão Social, CNPJ/CPF, Telefone, E-mail, link do Canal Inicial do YouTube e Chave PIX de recebimento.
-2. **Motor de Compilação:** O sistema lê o template `CONTRATO_COSMO_ALMA_TV_V2.docx` e preenche dinamicamente os campos de qualificação.
-3. **Disparo de Assinatura:** Envio do documento estruturado via API (ZapSign/Clicksign) para o e-mail do condômino.
-4. **Ação Pós-Assinatura:** O webhook da plataforma de assinatura avisa o sistema, que altera o status do usuário de `AGUARDANDO_ASSINATURA` para `ATIVO_PENDENTE_PAGAMENTO`.
-
-### Módulo B: Integração Financeira (A Trava Cósmica de Segurança)
-
-* **Geração de Assinatura:** O sistema executa uma chamada de API criando o cliente no Asaas e vinculando uma assinatura mensal recorrente de **R$ 100,00** com vencimento padrão no dia 10.
-* **Tratamento de Inadimplência:**
-* O Asaas envia um Webhook do tipo `PAYMENT_OVERDUE` (vencido).
-* A aplicação calcula o tempo corrente de inadimplência.
-* **Gatilho de Suspensão (Cláusula 11ª):** No momento em que `dias_atraso > 10`, o status altera para `SUSPENSO_INADIMPLENCIA`.
-
-
-
-### Módulo C: A Esteira de Conteúdo (YouTube Analytics)
-
-* **Frequência (Cláusula 10ª):** Um job automático executa uma rotina semanal na API do YouTube para rastrear novos vídeos enviados pelo ID do canal do parceiro.
-* **Regra de Bloqueio por Falha:** Caso o criador falte com a cota (mínimo 1 vídeo por semana), a aplicação atualiza o banco de dados. Caso passe de uma semana consecutiva sem justificativa, altera o status para `BLOQUEADO_ASSIDUIDADE`, suspendendo a participação do criador no cálculo de distribuição proporcional do AdSense.
+| Rota | Perfil | Responsabilidade |
+| :--- | :--- | :--- |
+| `/login` | Público | Login de gestão (e-mail + senha) e login de criador (Magic Link por e-mail). |
+| `/onboarding` (`[[...tab]]`) | Público c/ convite | Formulário de inscrição, Turnstile, geração de contrato e disparo Assinafy. |
+| `/admin` (`[[...tab]]`) | `admin` / `producao` | Gestão de condôminos, status, convites, configurações globais, cron YouTube, logs e DNA editorial. |
+| `/financeiro` (`[[...tab]]`) | `admin` | Caixa, categorias, saldo/sincronização Asaas, migração PJ e fechamento mensal 70/30. |
+| `/creator` (`[[...tab]]`) | `creator` / `admin` | Painel do criador: status, PIX, assiduidade, performance da playlist, extrato e **Laboratório de Roteiros IA** (`LaboratorioRoteiros.tsx`). |
+| `/treinamentos` | Autenticado | Academia Cosmo (LMS): módulos, aulas, anexos protegidos, progresso e comentários. |
+| `/gestao-editores/[[...tab]]` | `admin` / `producao` | Cadastro de editores, Kanban de demandas de edição e fechamento financeiro de editores. |
+| `/gestao-loja/[[...tab]]` | `admin` | Projeção financeira 12m e premissas da loja POD (WooCommerce + Dimona). |
+| `/otimizador-youtube` | `admin` | Otimizador SEO/GEO com Gemini + `cerebro_seo_geo.md` + Descript + Nano Banana Thumbnails 16:9. |
 
 ---
 
-## 4. Engenharia de Dados (Esquema do Banco de Dados Cósmico)
+## 4. Engenharia de Dados — Schema MySQL 8 (21 Tabelas)
 
-### Entidade: `Condomino`
+Definido em [`database/mysql_schema.sql`](./database/mysql_schema.sql) (`InnoDB`, `utf8mb4_unicode_ci`):
 
-| Campo | Tipo | Descrição |
-| --- | --- | --- |
-| `id` | UUID (PK) | Identificador único universal |
-| `nome_comercial` | VARCHAR | Nome do projeto/Canal do criador |
-| `cnpj_cpf` | VARCHAR | Registro fiscal (Unique) |
-| `email` | VARCHAR | E-mail corporativo (Unique) |
-| `status` | ENUM | `AGUARDANDO_ASSINATURA`, `ATIVO_ADIMPLENTE`, `SUSPENSO_INADIMPLENCIA`, `BLOQUEADO_ASSIDUIDADE` |
-| `asaas_id` | VARCHAR | ID correspondente do cliente no Asaas |
-| `youtube_id` | VARCHAR | ID do canal ou playlist de acompanhamento |
-
-### Entidade: `EntregaVideo`
-
-| Campo | Tipo | Descrição |
-| --- | --- | --- |
-| `id` | INT (PK) | ID auto-incremental |
-| `condomino_id` | UUID (FK) | Relacionamento com tabela Condomino |
-| `semana_codigo` | VARCHAR | String de controle temporal (Ex: `2026-W23`) |
-| `qtd_entregue` | INT | Quantidade de vídeos publicados na semana |
-| `status_valido` | BOOLEAN | Atende à meta (Entre 1 e 3 vídeos) |
+| Domínio | Tabelas | Papel Principal |
+| :--- | :--- | :--- |
+| **Autenticação Própria** | `auth_users`, `auth_sessions`, `auth_magic_links` | Contas (`admin`, `producao`, `creator`), sessões revogáveis com SHA-256, tokens de Magic Link e proteção contra brute force. |
+| **Core Condôminos & Onboarding** | `condominos`, `convites_onboarding`, `socios`, `portal_configs` | Cadastro mestre + `perfil_editorial` (JSON com DNA do criador), convites com expiração, diretoria notificável e configs do portal. |
+| **Assiduidade & Split** | `entregas_video`, `fechamentos_financeiros` | Auditoria semanal de uploads no YouTube e histórico de fechamentos mensais 70/30. |
+| **Financeiro & Caixa** | `transacoes_financeiras`, `categorias_financeiras` | Fluxo de caixa (Asaas + lançamentos manuais) e plano de categorias. |
+| **Academia (LMS)** | `treinamento_modulos`, `treinamento_aulas`, `treinamento_progresso`, `treinamento_comentarios` | Estrutura de cursos, anexos JSON, conclusão por criador e discussões aninhadas. |
+| **Pós-Produção (Editores)** | `editores`, `demandas_edicao`, `fechamentos_editores` | Editores parceiros, Kanban de vídeos vinculados ao Drive e fechamento mensal ligado a `transacoes_financeiras`. |
+| **IA Editorial (v1)** | `pautas_sugeridas`, `roteiros_criador` | Pitches semanais sugeridos por IA (`pendente`/`aceita`/`rejeitada`/`expirada`) e roteiros completos (4 blocos + teleprompter + spin-off). |
+| **Auditoria** | `system_logs` | Registro cronológico de eventos (`SISTEMA`, `ASAAS`, `YOUTUBE`, `CONTRATO`, etc.). |
 
 ---
 
-## 5. Fluxos de Interface de Usuário (User Stories Visuais)
+## 5. Mapa de APIs (`src/app/api/`)
 
-### Dashboard do Administrador (Gestores Cósmicos)
+- **Auth:** `/api/auth/{login,magic-link,verify,logout,me,change-password}`
+- **Condôminos & Criador:** `/api/condominos`, `/api/condominos/[id]`, `assinar`, `contrato`, `pix-qr`, `performance`, `perfil-editorial`, `pautas`, `pautas/[pautaId]/acao`, `roteiros/[roteiroId]`, `roteiros/[roteiroId]/export`
+- **Admin & Operação:** `/api/admin/{convites,condominos-drive,cron/youtube,youtube-stats,fechamento,fechamentos,logs,editores,demandas-edicao,editores-fechamento}`
+- **Admin Financeiro:** `/api/admin/financeiro`, `/api/admin/financeiro/[id]`, `asaas-balance`, `categorias`, `categorias/[id]`, `sincronizar-asaas`, `deduplicar`, `migrar-asaas-pj`
+- **Webhooks & Configs:** `/api/webhooks/{asaas,assinafy,zapsign}`, `/api/configs`, `/api/configs/keys-status`, `/api/convites/validar`
+- **Treinamentos:** `/api/treinamentos`, `progresso`, `comentarios`, `upload`, `arquivos/[filename]`, `video-info`, `notificar-criadores`
+- **IA & Conteúdo:** `/api/gemini/generate`, `/api/youtube-creator/generate-thumbnail`, `/api/descript/{projects,export-transcript}`
 
-* Exibição dos Cards de Métrica Geral: Faturamento Bruto do AdSense no mês, Reserva Operacional retida de 30%, e Fundo Líquido Consolidado de 70%.
-* Lista Dinâmica de Condôminos agrupados por Status de Cores (Dourado = Ativo; Vermelho = Suspenso por Pagamento ou Assiduidade).
+---
 
-### Portal do Criador Parceiro (Místico Painel)
+## 6. Arquitetura Atual de IA & Análise para Evolução com Agentes de IA
 
-* Área Limpa contendo:
-* Status financeiro atual da Cota Condominial (Boleto/PIX do mês).
-* Painel de Performance Semanal (Quantos vídeos ele enviou na semana corrente).
-* Extrato Transparente de Repasses: Visualização exata do AdSense gerado pelo seu nicho, os 30% aplicados na manutenção e reinvestimento, e o valor líquido que lhe será transferido.
+### 6.1 Como a IA Funciona Hoje (Estado Atual — Stateless)
+Atualmente existem **3 pontos isolados** chamando a API REST do Google Gemini diretamente (`generativelanguage.googleapis.com/v1beta`):
+1. **Laboratório de Roteiros (`src/lib/services/roteiros-ia.ts`):**
+   - `generateWeeklyPitch()` e `generateFullScript()` com fallback `gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash`.
+   - Recebe `perfil_editorial` e títulos recentes como texto no prompt; **não** faz checagem semântica estruturada contra todo o catálogo do YouTube nem gerencia grade mensal 4 Longos + 12 Shorts.
+2. **Otimizador YouTube SEO/GEO (`src/app/api/gemini/generate/route.ts`):**
+   - Injeta `src/app/otimizador-youtube/cerebro_seo_geo.md` + textos extraídos de URLs de referência + transcrição do Descript; cadeia de fallback `gemini-2.5-pro` / `gemini-2.5-flash` / `gemini-2.5-flash-lite` / `gemini-2.0-flash`.
+3. **Gerador de Thumbnails (`src/app/api/youtube-creator/generate-thumbnail/route.ts`):**
+   - Dispara 3 variações multimodais em `gemini-2.5-flash-image` (Nano Banana) com fallback para `gemini-2.0-flash-exp-image-generation`.
 
+### 6.2 Lacunas Identificadas para a Nova Arquitetura de Agentes de IA
+Para evoluir para um **ecossistema multi-agentes governado pelo Portal Egrégora**, a análise arquitetural precisa resolver 6 pilares técnicos:
+
+1. **Camada de Orquestração & Skills (`src/lib/agents/`):**
+   - Separar **Definições de Skills/Prompts versionados** (ex.: Skill 1 Métricas/Anti-Duplicidade, Skill 2 Curadoria/DNA/Triagem, Skill 3 Roteiro/Referência Cruzada, Skill SEO/GEO, Skill Performance) de um **Orquestrador Central** com contratos JSON estritos (validação via `zod` já presente ou schema validator), retries, fallback de modelos e trilha de execução auditável.
+2. **Persistência de Estado, Memória e Auditoria de Agentes no MySQL:**
+   - Novas tabelas sugeridas para análise: catálogo sincronizado do YouTube (`youtube_videos_catalog` + snapshot de métricas), execuções de agentes (`agent_runs` com `agent_name`, modelo, tokens, latência, custo estimado, status, input/output), ciclos mensais e pautas v2 (`editorial_cycles`, `pautas_v2` suportando `long_4_month` e `short_12_month` + `referenced_youtube_video_id` + workflow de revisão Produção ↔ Criador).
+3. **Execução Longa vs. Restrições da Hostinger (Phusion Passenger):**
+   - Gerar 16 pautas/mês (4 Longos + 12 Shorts) para 8+ criadores em uma única requisição HTTP pode estourar timeouts do proxy/Passenger.
+   - **Opções em análise:** processamento por criador/lote com fila persistida no MySQL + worker/endpoint disparado por cron externo ou streaming progressivo (SSE) por criador no painel admin.
+4. **Mecanismo Anti-Duplicidade (≥ 75% de similaridade):**
+   - Como o banco oficial agora é **MySQL 8** (sem `pgvector` nativo do PostgreSQL), a deduplicação semântica pode ser implementada de forma leve e 100% compatível com MySQL usando:
+     - **Híbrido recomendado:** embeddings via Gemini (`text-embedding-004` / `gemini-embedding-001`) armazenados como JSON/BLOB no MySQL com cálculo de similaridade de cosseno em memória Node.js (extremamente rápido para centenas/milhares de vídeos do canal) **+** validação final pela Skill 1 (LLM).
+5. **YouTube Data API v3 vs. YouTube Analytics API (OAuth 2.0):**
+   - Hoje o portal usa `YOUTUBE_API_KEY` (somente dados públicos: título, descrição, data, views, likes, comentários).
+   - Para a Skill 1 e o Consultor de Performance consumirem **CTR, retenção média, retenção aos 30s, watch time e retorno de audiência (RVR)**, será necessário conectar **OAuth 2.0 (refresh token criptografado do canal Cosmo Alma TV)** para a YouTube Analytics API — ou operar em modo híbrido (Data API imediata + importação/OAuth na fase seguinte).
+6. **Governança, Custos e Human-in-the-Loop:**
+   - Controle de orçamento/quotas por agente e por criador, aprovação humana obrigatória da Produção antes de liberar o ciclo ao criador, e **hard guardrail** garantindo que nenhuma skill voltada ao criador gere sugestões de thumbnail.

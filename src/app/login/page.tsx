@@ -1,27 +1,62 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import React, { useState, useEffect, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { fetchCurrentUser } from "@/lib/client-auth";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
-export default function Login() {
+function LoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginMode, setLoginMode] = useState<"password" | "magic-link">("password");
+  const [nextPath, setNextPath] = useState<string>("/");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
+    const modeParam = searchParams.get("mode");
+    const emailParam = searchParams.get("email");
+    const nextParam = searchParams.get("next");
+    if (modeParam === "creator" || modeParam === "magic-link") {
+      setLoginMode("magic-link");
+    }
+    if (emailParam) {
+      setEmail(emailParam);
+    }
+    if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
+      setNextPath(nextParam);
+    }
+
+    const errCode = searchParams.get("error");
+    if (errCode === "expired_link" || errCode === "invalid_link") {
+      setMessage({
+        type: "error",
+        text: "Este link de acesso é inválido ou já expirou. Solicite um novo link abaixo.",
+      });
+    } else if (errCode === "rate_limit") {
+      setMessage({
+        type: "error",
+        text: "Muitas tentativas. Aguarde um minuto e tente novamente.",
+      });
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     const checkUser = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        router.push("/");
+      const user = await fetchCurrentUser();
+      if (user) {
+        const nextParam = searchParams.get("next");
+        const dest =
+          nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
+            ? nextParam
+            : "/";
+        router.push(dest);
       }
     };
     checkUser();
-  }, [router]);
+  }, [router, searchParams]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,31 +65,41 @@ export default function Login() {
 
     try {
       if (loginMode === "password") {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
         });
 
-        if (error) throw error;
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || "Credenciais inválidas.");
+        }
 
         setMessage({ type: "success", text: "Login efetuado com sucesso! Redirecionando..." });
         setTimeout(() => {
-          router.push("/");
+          router.push(nextPath || "/");
           router.refresh();
-        }, 1500);
+        }, 800);
       } else {
-        const { error } = await supabase.auth.signInWithOtp({
-          email,
-          options: {
-            emailRedirectTo: `${window.location.origin}/`,
-          },
+        const res = await fetch("/api/auth/magic-link", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, next: nextPath }),
         });
 
-        if (error) throw error;
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || "Falha ao enviar o link de acesso.");
+        }
 
         setMessage({
           type: "success",
-          text: "Link de acesso enviado! Verifique sua caixa de entrada de e-mail.",
+          text:
+            data.message ||
+            "Link de acesso enviado! Verifique sua caixa de entrada de e-mail.",
         });
       }
     } catch (err: any) {
@@ -70,7 +115,6 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-[#111622] nebula-gradient flex flex-col justify-center items-center px-4 font-sans relative overflow-hidden">
-      {/* Top Bar with Return & Theme Toggle */}
       <div className="absolute top-4 left-4 right-4 flex justify-between items-center z-20 max-w-4xl mx-auto w-full px-2">
         <button
           onClick={() => router.push("/")}
@@ -81,13 +125,10 @@ export default function Login() {
         <ThemeToggle variant="header" />
       </div>
 
-      {/* Background Decorative Circles */}
       <div className="absolute top-1/4 left-1/4 h-72 w-72 bg-purple-500/10 rounded-full blur-3xl"></div>
       <div className="absolute bottom-1/4 right-1/4 h-72 w-72 bg-yellow-500/5 rounded-full blur-3xl"></div>
 
       <div className="max-w-md w-full bg-[#1A1D29]/90 border border-[#E2B042]/20 p-8 rounded-2xl shadow-[0_10px_30px_rgba(0,0,0,0.5)] backdrop-blur-md relative z-10 space-y-6">
-        
-        {/* Header */}
         <div className="text-center space-y-2">
           <img
             src="/logo.png"
@@ -100,11 +141,13 @@ export default function Login() {
           <p className="text-[10px] uppercase tracking-[0.25em] text-[#E2B042]">Portal Egrégora</p>
         </div>
 
-        {/* Tab Toggle */}
         <div className="flex bg-[#111622] p-1 rounded-lg border border-gray-800">
           <button
             type="button"
-            onClick={() => { setLoginMode("password"); setMessage(null); }}
+            onClick={() => {
+              setLoginMode("password");
+              setMessage(null);
+            }}
             className={`flex-1 py-2 rounded-md text-xs font-semibold tracking-wider transition-all duration-200 cursor-pointer ${
               loginMode === "password"
                 ? "bg-[#E2B042] text-black shadow-md font-bold"
@@ -115,7 +158,10 @@ export default function Login() {
           </button>
           <button
             type="button"
-            onClick={() => { setLoginMode("magic-link"); setMessage(null); }}
+            onClick={() => {
+              setLoginMode("magic-link");
+              setMessage(null);
+            }}
             className={`flex-1 py-2 rounded-md text-xs font-semibold tracking-wider transition-all duration-200 cursor-pointer ${
               loginMode === "magic-link"
                 ? "bg-[#E2B042] text-black shadow-md font-bold"
@@ -126,7 +172,6 @@ export default function Login() {
           </button>
         </div>
 
-        {/* Login Form */}
         <form onSubmit={handleLogin} className="space-y-4">
           <div className="space-y-1">
             <label className="block text-[10px] uppercase tracking-wider text-gray-400 font-semibold">
@@ -177,7 +222,11 @@ export default function Login() {
             disabled={loading}
             className="w-full py-3 bg-[#E2B042] hover:bg-[#D69E2E] disabled:opacity-50 text-black font-bold rounded-lg text-xs tracking-wider uppercase transition-all shadow-[0_4px_12px_rgba(226,176,66,0.2)] cursor-pointer"
           >
-            {loading ? "Processando..." : loginMode === "password" ? "Entrar no Painel" : "Enviar Link de Acesso"}
+            {loading
+              ? "Processando..."
+              : loginMode === "password"
+              ? "Entrar no Painel"
+              : "Enviar Link de Acesso"}
           </button>
         </form>
 
@@ -192,5 +241,13 @@ export default function Login() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function Login() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#111622]" />}>
+      <LoginContent />
+    </Suspense>
   );
 }

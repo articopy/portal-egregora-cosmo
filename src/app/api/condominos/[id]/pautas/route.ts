@@ -1,7 +1,17 @@
-import { NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
-import { getAuthenticatedUser, isUserAdmin } from '@/lib/auth';
-import { generateWeeklyPitch } from '@/lib/services/roteiros-ia';
+import { NextResponse } from "next/server";
+import { execute, newId, parseJson, query, queryOne, toMysqlDate } from "@/lib/db";
+import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
+import { generateFullScript, generateWeeklyPitch } from "@/lib/services/roteiros-ia";
+import { rateLimit } from "@/lib/rate-limit";
+
+function normalizePauta(p: any) {
+  return {
+    ...p,
+    titulos_alternativos: parseJson(p.titulos_alternativos, []),
+    data_geracao: toMysqlDate(p.data_geracao),
+    expira_em: toMysqlDate(p.expira_em),
+  };
+}
 
 export async function GET(
   request: Request,
@@ -10,78 +20,64 @@ export async function GET(
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) {
-      return NextResponse.json({ error: 'Acesso não autorizado.' }, { status: 401 });
+      return NextResponse.json({ error: "Acesso não autorizado." }, { status: 401 });
     }
 
     const { id } = await params;
+    const condomino = await queryOne<any>(`SELECT * FROM condominos WHERE id = ? LIMIT 1`, [id]);
 
-    // Buscar o condômino
-    const { data: condomino, error: condError } = await supabase
-      .from('condominos')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-
-    if (condError || !condomino) {
-      return NextResponse.json({ error: 'Condômino não encontrado.' }, { status: 404 });
+    if (!condomino) {
+      return NextResponse.json({ error: "Condômino não encontrado." }, { status: 404 });
     }
 
-    // Autorização: Admin ou o próprio condômino
     const isAdmin = isUserAdmin(user);
     const isOwnRecord = condomino.email?.toLowerCase() === user.email?.toLowerCase();
     if (!isAdmin && !isOwnRecord) {
-      return NextResponse.json({ error: 'Acesso proibido.' }, { status: 403 });
+      return NextResponse.json({ error: "Acesso proibido." }, { status: 403 });
     }
 
-    const hoje = new Date().toISOString().split('T')[0];
+    const hoje = new Date().toISOString().split("T")[0];
 
-    // Atualizar pautas expiradas automaticamente
-    await supabase
-      .from('pautas_sugeridas')
-      .update({ status: 'expirada' })
-      .eq('condomino_id', id)
-      .eq('status', 'pendente')
-      .lt('expira_em', hoje);
+    await execute(
+      `UPDATE pautas_sugeridas SET status = 'expirada'
+       WHERE condomino_id = ? AND status = 'pendente' AND expira_em < ?`,
+      [id, hoje]
+    );
 
-    // 1. Buscar a pauta pendente mais recente (Pauta Atual da Semana)
-    const { data: pautasPendentes } = await supabase
-      .from('pautas_sugeridas')
-      .select('*')
-      .eq('condomino_id', id)
-      .eq('status', 'pendente')
-      .gte('expira_em', hoje)
-      .order('created_at', { ascending: false });
+    const pautasPendentes = await query<any>(
+      `SELECT * FROM pautas_sugeridas
+       WHERE condomino_id = ? AND status = 'pendente' AND expira_em >= ?
+       ORDER BY created_at DESC`,
+      [id, hoje]
+    );
 
-    const pautaAtual = pautasPendentes && pautasPendentes.length > 0 ? pautasPendentes[0] : null;
-    const pautasRecentes = pautasPendentes && pautasPendentes.length > 1 ? pautasPendentes.slice(1) : [];
+    const normalizedPautas = pautasPendentes.map(normalizePauta);
+    const pautaAtual = normalizedPautas.length > 0 ? normalizedPautas[0] : null;
+    const pautasRecentes = normalizedPautas.length > 1 ? normalizedPautas.slice(1) : [];
 
-    // 2. Buscar roteiros desenvolvidos (acervo permanente)
-    const { data: roteiros, error: rotError } = await supabase
-      .from('roteiros_criador')
-      .select('*')
-      .eq('condomino_id', id)
-      .order('created_at', { ascending: false });
+    const roteiros = await query<any>(
+      `SELECT * FROM roteiros_criador WHERE condomino_id = ? ORDER BY created_at DESC`,
+      [id]
+    );
 
-    if (rotError) {
-      console.error('[Pautas API] Erro ao listar roteiros:', rotError);
-    }
+    const perfilEditorial = parseJson<any>(condomino.perfil_editorial, null);
 
     return NextResponse.json({
       condomino: {
         id: condomino.id,
         nome_comercial: condomino.nome_comercial,
         nome_completo: condomino.nome_completo,
-        playlist_nome: condomino.perfil_editorial?.nome_programa || condomino.nome_comercial || '',
+        playlist_nome: perfilEditorial?.nome_programa || condomino.nome_comercial || "",
         youtube_id: condomino.youtube_id,
-        perfil_editorial: condomino.perfil_editorial || null
+        perfil_editorial: perfilEditorial,
       },
       pautaAtual,
-      pautasRecentes: pautasRecentes || [],
-      roteiros: roteiros || []
+      pautasRecentes,
+      roteiros,
     });
   } catch (error: any) {
-    console.error('[Pautas API] Erro inesperado no GET:', error);
-    return NextResponse.json({ error: 'Erro interno do servidor.' }, { status: 500 });
+    console.error("[Pautas API] Erro inesperado no GET:", error);
+    return NextResponse.json({ error: "Erro interno do servidor." }, { status: 500 });
   }
 }
 
@@ -92,165 +88,146 @@ export async function POST(
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) {
-      return NextResponse.json({ error: 'Acesso não autorizado.' }, { status: 401 });
+      return NextResponse.json({ error: "Acesso não autorizado." }, { status: 401 });
+    }
+
+    if (!rateLimit(`pautas-ia:${user.id}`, 12, 60_000)) {
+      return NextResponse.json(
+        { error: "Limite de gerações por minuto atingido. Aguarde um instante." },
+        { status: 429 }
+      );
     }
 
     const { id } = await params;
+    const condomino = await queryOne<any>(`SELECT * FROM condominos WHERE id = ? LIMIT 1`, [id]);
 
-    const { data: condomino, error: condError } = await supabase
-      .from('condominos')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-
-    if (condError || !condomino) {
-      return NextResponse.json({ error: 'Condômino não encontrado.' }, { status: 404 });
+    if (!condomino) {
+      return NextResponse.json({ error: "Condômino não encontrado." }, { status: 404 });
     }
 
     const isAdmin = isUserAdmin(user);
     const isOwnRecord = condomino.email?.toLowerCase() === user.email?.toLowerCase();
     if (!isAdmin && !isOwnRecord) {
-      return NextResponse.json({ error: 'Acesso proibido.' }, { status: 403 });
+      return NextResponse.json({ error: "Acesso proibido." }, { status: 403 });
     }
 
+    const perfilEditorial = parseJson<any>(condomino.perfil_editorial, null);
     const body = await request.json().catch(() => ({}));
     const { acao, pautaId } = body || {};
 
-    // 1. AÇÃO: DISPENSAR PAUTA
-    if (acao === 'dispensar') {
+    if (acao === "dispensar") {
       if (!pautaId) {
-        return NextResponse.json({ error: 'ID da pauta é obrigatório.' }, { status: 400 });
+        return NextResponse.json({ error: "ID da pauta é obrigatório." }, { status: 400 });
       }
-
-      const { error: updateError } = await supabase
-        .from('pautas_sugeridas')
-        .update({ status: 'rejeitada' })
-        .eq('id', pautaId)
-        .eq('condomino_id', id);
-
-      if (updateError) {
-        console.error('[Pautas API] Erro ao dispensar pauta:', updateError);
-        return NextResponse.json({ error: 'Falha ao dispensar a pauta.' }, { status: 500 });
-      }
-
-      return NextResponse.json({ success: true, message: 'Pauta dispensada com sucesso.' });
+      await execute(
+        `UPDATE pautas_sugeridas SET status = 'rejeitada' WHERE id = ? AND condomino_id = ?`,
+        [pautaId, id]
+      );
+      return NextResponse.json({ success: true, message: "Pauta dispensada com sucesso." });
     }
 
-    // 2. AÇÃO: GERAR ROTEIRO COMPLETO (ETAPA 2)
-    if (acao === 'gerar_roteiro') {
+    if (acao === "gerar_roteiro") {
       if (!pautaId) {
-        return NextResponse.json({ error: 'ID da pauta é obrigatório.' }, { status: 400 });
+        return NextResponse.json({ error: "ID da pauta é obrigatório." }, { status: 400 });
       }
 
-      const { data: pauta, error: pautaError } = await supabase
-        .from('pautas_sugeridas')
-        .select('*')
-        .eq('id', pautaId)
-        .eq('condomino_id', id)
-        .maybeSingle();
+      const pauta = await queryOne<any>(
+        `SELECT * FROM pautas_sugeridas WHERE id = ? AND condomino_id = ? LIMIT 1`,
+        [pautaId, id]
+      );
 
-      if (pautaError || !pauta) {
-        console.error('[Pautas API] Pauta não encontrada:', { pautaId, id, pautaError });
-        return NextResponse.json({ error: 'Pauta não encontrada.' }, { status: 404 });
+      if (!pauta) {
+        return NextResponse.json({ error: "Pauta não encontrada." }, { status: 404 });
       }
-
-      const { generateFullScript } = await import('@/lib/services/roteiros-ia');
-      const pitchObj = {
-        titulo_principal: pauta.titulo_principal,
-        titulos_alternativos: pauta.titulos_alternativos || [],
-        sinopse: pauta.sinopse,
-        justificativa_viral: pauta.justificativa_viral,
-        gancho_30s: pauta.gancho_30s || '',
-        nicho_programa: pauta.nicho_programa
-      };
 
       const fullScript = await generateFullScript({
-        pitch: pitchObj,
+        pitch: {
+          titulo_principal: pauta.titulo_principal,
+          titulos_alternativos: parseJson(pauta.titulos_alternativos, []),
+          sinopse: pauta.sinopse,
+          justificativa_viral: pauta.justificativa_viral,
+          gancho_30s: pauta.gancho_30s || "",
+          nicho_programa: pauta.nicho_programa,
+        },
         condominoNome: condomino.nome_comercial,
-        perfilEditorial: condomino.perfil_editorial
+        perfilEditorial,
       });
 
-      const { data: novoRoteiro, error: scriptInsertError } = await supabase
-        .from('roteiros_criador')
-        .insert({
-          condomino_id: id,
-          pauta_origem_id: pautaId,
-          titulo: fullScript.titulo,
-          conteudo_blocos_markdown: fullScript.conteudo_blocos_markdown,
-          texto_teleprompter: fullScript.texto_teleprompter,
-          shorts_spin_off: fullScript.shorts_spin_off,
-          status: 'rascunho'
-        })
-        .select()
-        .single();
+      const roteiroId = newId();
+      await execute(
+        `INSERT INTO roteiros_criador
+           (id, condomino_id, pauta_origem_id, titulo, conteudo_blocos_markdown, texto_teleprompter, shorts_spin_off, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'rascunho')`,
+        [
+          roteiroId,
+          id,
+          pautaId,
+          fullScript.titulo,
+          fullScript.conteudo_blocos_markdown,
+          fullScript.texto_teleprompter,
+          fullScript.shorts_spin_off,
+        ]
+      );
 
-      if (scriptInsertError) {
-        console.error('[Pautas API] Erro ao salvar roteiro:', scriptInsertError);
-        return NextResponse.json({ error: 'Falha ao salvar roteiro gerado.' }, { status: 500 });
-      }
+      await execute(`UPDATE pautas_sugeridas SET status = 'aceita' WHERE id = ?`, [pautaId]);
 
-      await supabase
-        .from('pautas_sugeridas')
-        .update({ status: 'aceita' })
-        .eq('id', pautaId);
+      const novoRoteiro = await queryOne<any>(
+        `SELECT * FROM roteiros_criador WHERE id = ? LIMIT 1`,
+        [roteiroId]
+      );
 
-      return NextResponse.json({
-        success: true,
-        roteiro: novoRoteiro
-      });
+      return NextResponse.json({ success: true, roteiro: novoRoteiro });
     }
 
-    // 3. AÇÃO PADRÃO: GERAR PITCH SEMANAL
-    // Buscar títulos recentes de pautas para evitar repetição
-    const { data: pautasAnteriores } = await supabase
-      .from('pautas_sugeridas')
-      .select('titulo_principal')
-      .eq('condomino_id', id)
-      .order('created_at', { ascending: false })
-      .limit(5);
+    const pautasAnteriores = await query<{ titulo_principal: string }>(
+      `SELECT titulo_principal FROM pautas_sugeridas WHERE condomino_id = ? ORDER BY created_at DESC LIMIT 5`,
+      [id]
+    );
+    const recentTitles = pautasAnteriores.map((p) => p.titulo_principal);
 
-    const recentTitles = (pautasAnteriores || []).map(p => p.titulo_principal);
-
-    // Chamar serviço de IA para gerar o pitch semanal calibrado com perfil_editorial
     const pitch = await generateWeeklyPitch({
       condominoNome: condomino.nome_comercial,
       playlistNome: condomino.nome_comercial,
       recentTitles,
-      perfilEditorial: condomino.perfil_editorial
+      perfilEditorial,
     });
 
-    // Salvar na tabela pautas_sugeridas com validade de 30 dias
-    const expiraEm = new Date();
+    const hoje = new Date();
+    const expiraEm = new Date(hoje);
     expiraEm.setDate(expiraEm.getDate() + 30);
-    const expiraEmStr = expiraEm.toISOString().split('T')[0];
 
-    const { data: novaPauta, error: insertError } = await supabase
-      .from('pautas_sugeridas')
-      .insert({
-        condomino_id: id,
-        nicho_programa: pitch.nicho_programa,
-        titulo_principal: pitch.titulo_principal,
-        titulos_alternativos: pitch.titulos_alternativos,
-        sinopse: pitch.sinopse,
-        justificativa_viral: pitch.justificativa_viral,
-        gancho_30s: pitch.gancho_30s,
-        status: 'pendente',
-        expira_em: expiraEmStr
-      })
-      .select()
-      .single();
+    const newPautaId = newId();
+    await execute(
+      `INSERT INTO pautas_sugeridas
+         (id, condomino_id, nicho_programa, titulo_principal, titulos_alternativos, sinopse, justificativa_viral, gancho_30s, status, data_geracao, expira_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?)`,
+      [
+        newPautaId,
+        id,
+        pitch.nicho_programa,
+        pitch.titulo_principal,
+        JSON.stringify(pitch.titulos_alternativos || []),
+        pitch.sinopse,
+        pitch.justificativa_viral,
+        pitch.gancho_30s || null,
+        hoje.toISOString().split("T")[0],
+        expiraEm.toISOString().split("T")[0],
+      ]
+    );
 
-    if (insertError) {
-      console.error('[Pautas API] Erro ao inserir nova pauta:', insertError);
-      return NextResponse.json({ error: `Falha ao salvar a nova pauta: ${insertError.message}` }, { status: 500 });
-    }
+    const novaPauta = await queryOne<any>(`SELECT * FROM pautas_sugeridas WHERE id = ? LIMIT 1`, [
+      newPautaId,
+    ]);
 
     return NextResponse.json({
       success: true,
-      pauta: novaPauta
+      pauta: normalizePauta(novaPauta),
     });
   } catch (error: any) {
-    console.error('[Pautas API] Erro inesperado no POST:', error);
-    return NextResponse.json({ error: error?.message || 'Erro interno ao processar requisição.' }, { status: 500 });
+    console.error("[Pautas API] Erro inesperado no POST:", error);
+    return NextResponse.json(
+      { error: error?.message || "Erro interno ao processar requisição." },
+      { status: 500 }
+    );
   }
 }

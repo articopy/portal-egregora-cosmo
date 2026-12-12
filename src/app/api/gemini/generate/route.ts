@@ -1,27 +1,18 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser, isUserAdmin } from '@/lib/auth';
+import { safeFetchExternalHtml } from '@/lib/security';
+import { rateLimit } from '@/lib/rate-limit';
+import { buildGeminiGenerateUrl } from '@/lib/agents/gemini-orchestrator';
 import fs from 'fs';
 import path from 'path';
 
 async function extractTextFromUrl(url: string): Promise<string> {
   if (!url) return '';
   try {
-    const formattedUrl = url.trim().startsWith('http') ? url.trim() : `https://${url.trim()}`;
-    const response = await fetch(formattedUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-      },
-      next: { revalidate: 3600 } // Cache de 1 hora
-    });
-
-    if (!response.ok) {
-      console.warn(`[URL Scraper] Falha ao acessar URL ${formattedUrl}: ${response.statusText}`);
-      return '';
-    }
-
-    const html = await response.text();
+    const html = await safeFetchExternalHtml(url, 512 * 1024, 5000);
+    if (!html) return '';
     // Limpeza básica do HTML para extrair apenas conteúdo legível
-    let text = html
+    const text = html
       .replace(/<head\b[^<]*(?:(?!<\/head>)<[^<]*)*<\/head>/gi, '')
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
       .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
@@ -33,9 +24,9 @@ async function extractTextFromUrl(url: string): Promise<string> {
       .replace(/\s+/g, ' ')
       .trim();
 
-    return `--- Conteúdo de ${formattedUrl} ---\n${text.substring(0, 4000)}\n`;
+    return `--- Conteúdo de ${url.trim()} ---\n${text.substring(0, 4000)}\n`;
   } catch (error) {
-    console.error(`[URL Scraper] Erro ao extrair texto da URL ${url}:`, error);
+    console.warn(`[URL Scraper] URL bloqueada ou indisponível (${url}):`, (error as Error).message);
     return '';
   }
 }
@@ -52,7 +43,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Acesso proibido. Apenas administradores.' }, { status: 403 });
   }
 
-  // Obtém a chave de API do header customizado ou do arquivo .env.local
+  if (!rateLimit(`gemini-gen:${user.id}`, 20, 60_000)) {
+    return NextResponse.json({ error: 'Limite de gerações por minuto atingido.' }, { status: 429 });
+  }
+
+  // Obtém a chave de API do header customizado ou do ambiente do servidor
   const clientKey = request.headers.get('x-gemini-api-key');
   const geminiKey = clientKey || process.env.GEMINI_API_KEY;
 
@@ -60,19 +55,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Chave de API do Gemini não fornecida.' }, { status: 400 });
   }
 
-  console.log(`[Gemini API] Usando chave fornecida via: ${clientKey ? 'Client Header (localStorage)' : 'Server Env Variable'}. Início da chave: ${geminiKey.substring(0, 7)}...`);
-
   try {
-    const { prompt, systemInstruction, referenceUrls = [], model = 'gemini-2.5-flash' } = await request.json();
+    const { prompt, systemInstruction, referenceUrls = [], model = 'gemini-3.5-flash' } = await request.json();
 
     if (!prompt) {
       return NextResponse.json({ error: 'Prompt é obrigatório.' }, { status: 400 });
     }
 
-    // Mapeia nomes legados/fictícios para modelos reais da API Google Gemini e define cadeia de fallback anti-503
+    // Mapeia modelos antigos para a geração ativa e define cadeia de fallback evergreen anti-404/503
     const normalizeModel = (m: string): string => {
-      if (!m || m === 'gemini-3.6-flash' || m === 'gemini-3.5-flash') return 'gemini-2.5-flash';
-      if (m === 'gemini-3.5-flash-lite') return 'gemini-2.5-flash-lite';
+      if (!m || m === 'gemini-2.5-flash' || m === 'gemini-2.0-flash') return 'gemini-3.5-flash';
+      if (m === 'gemini-2.5-flash-lite') return 'gemini-3.5-flash-lite';
+      if (m === 'gemini-2.5-pro') return 'gemini-pro-latest';
       return m;
     };
 
@@ -83,8 +77,8 @@ export async function POST(request: Request) {
     const fallbackChain = Array.from(
       new Set(
         primaryModel.includes('pro')
-          ? [primaryModel, 'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
-          : [primaryModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest']
+          ? [primaryModel, 'gemini-pro-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']
+          : [primaryModel, 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest']
       )
     );
 
@@ -132,6 +126,7 @@ export async function POST(request: Request) {
 
     const requestPayload: any = {
       contents: [{
+        role: 'user',
         parts: [{ text: finalPrompt }]
       }],
       systemInstruction: {
@@ -145,7 +140,7 @@ export async function POST(request: Request) {
 
     for (let mIdx = 0; mIdx < fallbackChain.length; mIdx++) {
       const candidateModel = fallbackChain[mIdx];
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${candidateModel}:generateContent?key=${geminiKey}`;
+      const url = buildGeminiGenerateUrl(candidateModel, geminiKey);
       const maxAttemptsForModel = mIdx === 0 ? 2 : 1;
       let delayMs = 1200;
       let succeeded = false;

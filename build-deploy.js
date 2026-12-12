@@ -87,6 +87,26 @@ try {
   const destContratoDir = path.join(DEPLOY_DIR, "Contrato");
   copyFolderSync(contratoDir, destContratoDir);
 
+  // Copiar editorial-vault (excluindo configurações locais do aplicativo .obsidian)
+  const vaultDir = path.join(ROOT_DIR, "editorial-vault");
+  if (fs.existsSync(vaultDir)) {
+    log("Copiando pasta editorial-vault (excluindo .obsidian)...");
+    copyFolderSync(vaultDir, path.join(DEPLOY_DIR, "editorial-vault"), [".obsidian"]);
+  }
+
+  // Copiar database e scripts (criação do BD MySQL + seed + migração)
+  if (fs.existsSync(path.join(ROOT_DIR, "database"))) {
+    log("Copiando pasta 'database' (scripts SQL de criação do BD MySQL)...");
+    copyFolderSync(path.join(ROOT_DIR, "database"), path.join(DEPLOY_DIR, "database"));
+  }
+  if (fs.existsSync(path.join(ROOT_DIR, "scripts"))) {
+    log("Copiando pasta 'scripts' (init-db, seed-admin e migrador MySQL)...");
+    copyFolderSync(path.join(ROOT_DIR, "scripts"), path.join(DEPLOY_DIR, "scripts"));
+  }
+  if (fs.existsSync(path.join(ROOT_DIR, ".env.example"))) {
+    fs.copyFileSync(path.join(ROOT_DIR, ".env.example"), path.join(DEPLOY_DIR, ".env.example"));
+  }
+
   // Copiar next.config.mjs e configs
   if (fs.existsSync(path.join(ROOT_DIR, "next.config.mjs"))) {
     log("Copiando next.config.mjs...");
@@ -119,13 +139,11 @@ try {
     fs.copyFileSync(path.join(ROOT_DIR, "package-lock.json"), path.join(DEPLOY_DIR, "package-lock.json"));
   }
 
-  // Copiar .env.production para deploy/.env, deploy/.env.production e deploy/env.production se existir
+  // Copiar .env.production apenas como .env se existir (evita duplicação sem ponto)
   const envProductionPath = path.join(ROOT_DIR, ".env.production");
   if (fs.existsSync(envProductionPath)) {
-    log("Copiando .env.production para deploy/.env, .env.production e env.production...");
+    log("Copiando .env.production para deploy/.env (recomendado configurar variáveis no hPanel)...");
     fs.copyFileSync(envProductionPath, path.join(DEPLOY_DIR, ".env"));
-    fs.copyFileSync(envProductionPath, path.join(DEPLOY_DIR, ".env.production"));
-    fs.copyFileSync(envProductionPath, path.join(DEPLOY_DIR, "env.production"));
   }
 
   // 4. Criar o arquivo server.js personalizado na raiz do deploy
@@ -221,7 +239,116 @@ for (const envName of envCandidates) {
     } catch (e) {}
   }
 }
-console.log('ASAAS_API_KEY status:', process.env.ASAAS_API_KEY ? 'OK (' + process.env.ASAAS_API_KEY.substring(0, 10) + '...)' : 'NAO ENCONTRADA');
+console.log('Env check: MYSQL_DATABASE=', Boolean(process.env.MYSQL_DATABASE), 'AUTH_SECRET=', Boolean(process.env.AUTH_SECRET));
+
+// Garante pasta protegida de storage fora de public/
+try {
+  const storageDir = process.env.STORAGE_DIR
+    ? path.resolve(process.env.STORAGE_DIR)
+    : path.resolve(__dirname, 'storage', 'treinamentos');
+  fs.mkdirSync(storageDir, { recursive: true, mode: 0o700 });
+} catch (storageErr) {
+  console.warn('[Storage] Aviso ao criar pasta de storage:', storageErr && storageErr.message);
+}
+
+// Inicialização automática e idempotente do schema MySQL na subida do servidor (Hostinger)
+async function autoInitMysqlSchema() {
+  if (process.env.AUTO_INIT_DB === 'false') {
+    console.log('[DB Auto-Init] Desabilitado via AUTO_INIT_DB=false.');
+    return;
+  }
+  if (!process.env.MYSQL_USER || !process.env.MYSQL_DATABASE) {
+    console.warn('[DB Auto-Init] MYSQL_USER/MYSQL_DATABASE ausentes — pulei criação automática. Configure no hPanel e reinicie.');
+    return;
+  }
+  const schemaPath = path.join(__dirname, 'database', 'mysql_schema.sql');
+  if (!fs.existsSync(schemaPath)) {
+    console.warn('[DB Auto-Init] database/mysql_schema.sql não encontrado.');
+    return;
+  }
+  try {
+    const mysql = require('mysql2/promise');
+    const crypto = require('crypto');
+    const conn = await mysql.createConnection({
+      host: (process.env.MYSQL_HOST || '127.0.0.1').trim(),
+      port: Number(process.env.MYSQL_PORT || '3306'),
+      user: process.env.MYSQL_USER.trim(),
+      password: process.env.MYSQL_PASSWORD || '',
+      database: process.env.MYSQL_DATABASE.trim(),
+      multipleStatements: true,
+      charset: 'utf8mb4',
+      ...(process.env.MYSQL_SSL === 'true'
+        ? { ssl: { rejectUnauthorized: process.env.MYSQL_SSL_REJECT_UNAUTHORIZED !== 'false' } }
+        : {}),
+    });
+    try {
+      const sql = fs.readFileSync(schemaPath, 'utf8');
+      await conn.query(sql);
+      console.log('[DB Auto-Init] Schema MySQL verificado/criado com sucesso.');
+
+      const seedPath = path.join(__dirname, 'database', 'seed_initial_data.sql');
+      if (fs.existsSync(seedPath)) {
+        const [flagRows] = await conn.execute(
+          "SELECT \`value\` FROM portal_configs WHERE \`key\` = 'initial_seed_v1_applied' LIMIT 1"
+        );
+        if (!Array.isArray(flagRows) || flagRows.length === 0) {
+          const seedSql = fs.readFileSync(seedPath, 'utf8');
+          await conn.query(seedSql);
+          await conn.execute(
+            "INSERT INTO portal_configs (\`key\`, \`value\`) VALUES ('initial_seed_v1_applied', 'true') ON DUPLICATE KEY UPDATE \`value\` = 'true'"
+          );
+          console.log('[DB Auto-Init] Seed inicial (4 admins + criadores e dados do Supabase) importado com sucesso.');
+        }
+      }
+
+      const initialPass = (process.env.ADMIN_INITIAL_PASSWORD || '').trim();
+      const defaultAdmins = [
+        'admin@portal.cosmoalmatv.com.br',
+        'alexandre.p@portal.cosmoalmatv.com.br',
+        'marcos.caram@portal.cosmoalmatv.com.br',
+        'carlos.falcon@portal.cosmoalmatv.com.br',
+        'articopyagencia@gmail.com',
+        'marcos.caram@gmail.com',
+        'alexandre.tjk@gmail.com'
+      ];
+      const envAdmins = (process.env.ADMIN_EMAILS || '')
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+      const adminEmails = Array.from(new Set([...defaultAdmins, ...envAdmins]));
+
+      for (const email of adminEmails) {
+        const [rows] = await conn.execute(
+          'SELECT id, password_hash FROM auth_users WHERE LOWER(email) = ? LIMIT 1',
+          [email]
+        );
+        const existing = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+        const hashIfPass = () => {
+          const salt = crypto.randomBytes(16).toString('hex');
+          const derived = crypto.scryptSync(initialPass, salt, 64).toString('hex');
+          return 'scrypt$' + salt + '$' + derived;
+        };
+        if (existing) {
+          if (!existing.password_hash && initialPass.length >= 10) {
+            await conn.execute("UPDATE auth_users SET password_hash = ?, role = 'admin', ativo = 1 WHERE id = ?", [
+              hashIfPass(),
+              existing.id,
+            ]);
+          }
+        } else {
+          await conn.execute(
+            "INSERT INTO auth_users (id, email, nome, password_hash, role, ativo) VALUES (?, ?, ?, ?, 'admin', 1)",
+            [crypto.randomUUID(), email, email.split('@')[0], initialPass.length >= 10 ? hashIfPass() : null]
+          );
+        }
+      }
+    } finally {
+      await conn.end();
+    }
+  } catch (dbErr) {
+    console.error('[DB Auto-Init] Erro ao inicializar MySQL (app continuará iniciando):', dbErr && dbErr.message);
+  }
+}
 
 // Verificação de segurança de dependências
 if (!fs.existsSync(path.join(__dirname, 'node_modules', 'next'))) {
@@ -247,7 +374,7 @@ const app = next({
 
 const handle = app.getRequestHandler();
 
-app.prepare().then(() => {
+autoInitMysqlSchema().then(() => app.prepare()).then(() => {
   console.log('Next.js app preparado com sucesso.');
   const server = createServer((req, res) => {
     const parsedUrl = parse(req.url, true);

@@ -1,7 +1,17 @@
 import { NextResponse } from "next/server";
 import { createCustomer, createSubscription, getAsaasApiKey, getAsaasApiUrl } from "@/lib/services/asaas";
+import { requireAdmin } from "@/lib/auth";
+import { isTestEndpointAllowed } from "@/lib/security";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+  if (!isTestEndpointAllowed()) {
+    return NextResponse.json(
+      { success: false, error: "Endpoint de teste desabilitado em produção (defina ALLOW_TEST_ENDPOINTS=true se necessário)." },
+      { status: 403 }
+    );
+  }
   try {
     const testData = {
       nome: "Condômino Teste Asaas Sandbox",

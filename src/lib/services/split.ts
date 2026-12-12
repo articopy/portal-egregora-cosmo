@@ -1,57 +1,57 @@
-import { supabase } from "../supabase";
+import { execute, newId, query, queryOne } from "../db";
 
 export async function runMonthlyFinancialSplit(
   mesReferencia: string,
   receitaBrutaAdsense: number
 ): Promise<any> {
-  const retencaoAdm30 = receitaBrutaAdsense * 0.30;
-  const fundoPartilha70 = receitaBrutaAdsense * 0.70;
+  const retencaoAdm30 = receitaBrutaAdsense * 0.3;
+  const fundoPartilha70 = receitaBrutaAdsense * 0.7;
 
-  // Filter condominos by ATIVO_ADIMPLENTE
-  const { data: eligibleCondominos, error: fetchError } = await supabase
-    .from("condominos")
-    .select("*")
-    .eq("status", "ATIVO_ADIMPLENTE");
-
-  if (fetchError || !eligibleCondominos) {
-    throw new Error(`Failed to fetch eligible condominos for split: ${fetchError?.message}`);
-  }
+  const eligibleCondominos = await query<any>(
+    `SELECT * FROM condominos WHERE status = ?`,
+    ["ATIVO_ADIMPLENTE"]
+  );
 
   const countEligible = eligibleCondominos.length;
   const valorPorCondomino = countEligible > 0 ? fundoPartilha70 / countEligible : 0.0;
 
-  // Save closing to Supabase
-  const { data: fechamento, error: insertError } = await supabase
-    .from("fechamentos_financeiros")
-    .insert({
-      mes_referencia: mesReferencia,
-      receita_bruta_adsense: receitaBrutaAdsense,
-      retencao_adm_30: retencaoAdm30,
-      fundo_partilha_70: fundoPartilha70,
-      valor_por_condomino: valorPorCondomino,
-      qtd_condominos_ativos: countEligible,
-    })
-    .select()
-    .single();
+  const insertRes = await execute(
+    `INSERT INTO fechamentos_financeiros
+       (mes_referencia, receita_bruta_adsense, retencao_adm_30, fundo_partilha_70, valor_por_condomino, qtd_condominos_ativos)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      mesReferencia,
+      receitaBrutaAdsense,
+      retencaoAdm30,
+      fundoPartilha70,
+      valorPorCondomino,
+      countEligible,
+    ]
+  );
 
-  if (insertError || !fechamento) {
-    throw new Error(`Failed to save fechamento financeiro: ${insertError?.message}`);
+  const fechamento = await queryOne<any>(
+    `SELECT * FROM fechamentos_financeiros WHERE id = ?`,
+    [insertRes.insertId]
+  );
+
+  if (!fechamento) {
+    throw new Error("Failed to save fechamento financeiro.");
   }
 
-  // Save the 30% management retention as a financial transaction inflow (if > 0)
   if (retencaoAdm30 > 0) {
     try {
-      await supabase
-        .from("transacoes_financeiras")
-        .insert({
-          tipo: "ENTRADA",
-          descricao: `Retenção 30% Adsense - Ref: ${mesReferencia}`,
-          valor: retencaoAdm30,
-          categoria: "Retenção 30% Adsense",
-          status: "PAGO",
-          mes_referencia: mesReferencia,
-          data_transacao: new Date().toISOString().split("T")[0]
-        });
+      await execute(
+        `INSERT INTO transacoes_financeiras
+           (id, tipo, descricao, valor, categoria, status, origem, mes_referencia, data_transacao)
+         VALUES (?, 'ENTRADA', ?, ?, 'Retenção 30% Adsense', 'PAGO', 'MANUAL', ?, ?)`,
+        [
+          newId(),
+          `Retenção 30% Adsense - Ref: ${mesReferencia}`,
+          retencaoAdm30,
+          mesReferencia,
+          new Date().toISOString().split("T")[0],
+        ]
+      );
     } catch (txErr) {
       console.error("Failed to insert Adsense retention transaction:", txErr);
     }

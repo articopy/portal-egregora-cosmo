@@ -1,6 +1,6 @@
-import { NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
-import { getAuthenticatedUser, isUserAdmin } from '@/lib/auth';
+import { NextResponse } from "next/server";
+import { execute, queryOne } from "@/lib/db";
+import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
 
 export async function PUT(
   request: Request,
@@ -9,53 +9,59 @@ export async function PUT(
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) {
-      return NextResponse.json({ error: 'Acesso não autorizado.' }, { status: 401 });
+      return NextResponse.json({ error: "Acesso não autorizado." }, { status: 401 });
     }
 
     const { id, roteiroId } = await params;
     const { titulo, conteudo_blocos_markdown, texto_teleprompter, shorts_spin_off } = await request.json();
 
-    const { data: condomino, error: condError } = await supabase
-      .from('condominos')
-      .select('email')
-      .eq('id', id)
-      .maybeSingle();
-
-    if (condError || !condomino) {
-      return NextResponse.json({ error: 'Condômino não encontrado.' }, { status: 404 });
+    const condomino = await queryOne<any>(`SELECT email FROM condominos WHERE id = ? LIMIT 1`, [id]);
+    if (!condomino) {
+      return NextResponse.json({ error: "Condômino não encontrado." }, { status: 404 });
     }
 
     const isAdmin = isUserAdmin(user);
     const isOwnRecord = condomino.email?.toLowerCase() === user.email?.toLowerCase();
     if (!isAdmin && !isOwnRecord) {
-      return NextResponse.json({ error: 'Acesso proibido.' }, { status: 403 });
+      return NextResponse.json({ error: "Acesso proibido." }, { status: 403 });
     }
 
-    const updatePayload: any = {
-      updated_at: new Date().toISOString()
-    };
-    if (titulo !== undefined) updatePayload.titulo = titulo;
-    if (conteudo_blocos_markdown !== undefined) updatePayload.conteudo_blocos_markdown = conteudo_blocos_markdown;
-    if (texto_teleprompter !== undefined) updatePayload.texto_teleprompter = texto_teleprompter;
-    if (shorts_spin_off !== undefined) updatePayload.shorts_spin_off = shorts_spin_off;
-
-    const { data: updated, error: updateError } = await supabase
-      .from('roteiros_criador')
-      .update(updatePayload)
-      .eq('id', roteiroId)
-      .eq('condomino_id', id)
-      .select()
-      .single();
-
-    if (updateError) {
-      console.error('[Roteiros API] Erro ao atualizar roteiro:', updateError);
-      return NextResponse.json({ error: 'Falha ao atualizar roteiro.' }, { status: 500 });
+    const sets: string[] = [];
+    const values: any[] = [];
+    if (titulo !== undefined) {
+      sets.push("titulo = ?");
+      values.push(titulo);
     }
+    if (conteudo_blocos_markdown !== undefined) {
+      sets.push("conteudo_blocos_markdown = ?");
+      values.push(conteudo_blocos_markdown);
+    }
+    if (texto_teleprompter !== undefined) {
+      sets.push("texto_teleprompter = ?");
+      values.push(texto_teleprompter);
+    }
+    if (shorts_spin_off !== undefined) {
+      sets.push("shorts_spin_off = ?");
+      values.push(shorts_spin_off);
+    }
+
+    if (sets.length > 0) {
+      values.push(roteiroId, id);
+      await execute(
+        `UPDATE roteiros_criador SET ${sets.join(", ")} WHERE id = ? AND condomino_id = ?`,
+        values
+      );
+    }
+
+    const updated = await queryOne<any>(
+      `SELECT * FROM roteiros_criador WHERE id = ? AND condomino_id = ? LIMIT 1`,
+      [roteiroId, id]
+    );
 
     return NextResponse.json({ success: true, roteiro: updated });
   } catch (error: any) {
-    console.error('[Roteiros API] Erro inesperado:', error);
-    return NextResponse.json({ error: 'Erro interno ao atualizar roteiro.' }, { status: 500 });
+    console.error("[Roteiros API] Erro inesperado:", error);
+    return NextResponse.json({ error: "Erro interno ao atualizar roteiro." }, { status: 500 });
   }
 }
 
@@ -66,41 +72,25 @@ export async function DELETE(
   try {
     const user = await getAuthenticatedUser(request);
     if (!user) {
-      return NextResponse.json({ error: 'Acesso não autorizado.' }, { status: 401 });
+      return NextResponse.json({ error: "Acesso não autorizado." }, { status: 401 });
     }
 
     const { id, roteiroId } = await params;
-
-    const { data: condomino } = await supabase
-      .from('condominos')
-      .select('email')
-      .eq('id', id)
-      .maybeSingle();
-
+    const condomino = await queryOne<any>(`SELECT email FROM condominos WHERE id = ? LIMIT 1`, [id]);
     if (!condomino) {
-      return NextResponse.json({ error: 'Condômino não encontrado.' }, { status: 404 });
+      return NextResponse.json({ error: "Condômino não encontrado." }, { status: 404 });
     }
 
     const isAdmin = isUserAdmin(user);
     const isOwnRecord = condomino.email?.toLowerCase() === user.email?.toLowerCase();
     if (!isAdmin && !isOwnRecord) {
-      return NextResponse.json({ error: 'Acesso proibido.' }, { status: 403 });
+      return NextResponse.json({ error: "Acesso proibido." }, { status: 403 });
     }
 
-    const { error: delError } = await supabase
-      .from('roteiros_criador')
-      .delete()
-      .eq('id', roteiroId)
-      .eq('condomino_id', id);
-
-    if (delError) {
-      console.error('[Roteiros API] Erro ao deletar roteiro:', delError);
-      return NextResponse.json({ error: 'Falha ao deletar roteiro.' }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true, message: 'Roteiro removido com sucesso.' });
+    await execute(`DELETE FROM roteiros_criador WHERE id = ? AND condomino_id = ?`, [roteiroId, id]);
+    return NextResponse.json({ success: true, message: "Roteiro removido com sucesso." });
   } catch (error: any) {
-    console.error('[Roteiros API] Erro inesperado no DELETE:', error);
-    return NextResponse.json({ error: 'Erro interno ao remover roteiro.' }, { status: 500 });
+    console.error("[Roteiros API] Erro inesperado no DELETE:", error);
+    return NextResponse.json({ error: "Erro interno ao remover roteiro." }, { status: 500 });
   }
 }

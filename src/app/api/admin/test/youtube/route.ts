@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { fetchWeeklyUploadsCount } from "@/lib/services/youtube";
+import { requireAdmin } from "@/lib/auth";
 
 export async function POST(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
   try {
     let youtubeChannelId = "UCF0p5j1QEYT4jM-8Ttg86tA"; // Default YouTube Channel (Google Developers) for testing if not specified
     try {

@@ -8,28 +8,30 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 /**
- * Valida o segredo compartilhado de um webhook.
+ * Valida o segredo compartilhado de um webhook em modo fail-closed em produção.
  *
  * Configure WEBHOOK_SECRET no servidor e cadastre o mesmo valor no provedor:
- *  - Asaas: campo "Token de autenticação" (enviado no header `asaas-access-token`)
- *  - ZapSign/Assinafy: adicione `?secret=SEU_SEGREDO` na URL do webhook
- *    (ou envie o header `x-webhook-secret`).
- *
- * Retorna true quando o segredo confere. Se WEBHOOK_SECRET não estiver definido,
- * aceita a requisição (para não quebrar integrações existentes) e registra um aviso;
- * em produção defina WEBHOOK_SECRET_REQUIRED=true para rejeitar nesse caso.
+ *  - Asaas: campo "Token de autenticação" (header `asaas-access-token`)
+ *  - ZapSign/Assinafy: header `x-webhook-secret` ou `?secret=SEU_SEGREDO` na URL do webhook.
  */
 export function verifyWebhookSecret(request: Request): boolean {
-  const expected = process.env.WEBHOOK_SECRET;
+  const expected = (process.env.WEBHOOK_SECRET || "").trim();
   if (!expected) {
-    console.warn("[Webhook] WEBHOOK_SECRET não configurado: requisição aceita sem validação.");
-    return process.env.WEBHOOK_SECRET_REQUIRED !== "true";
+    if (process.env.NODE_ENV === "production" || process.env.WEBHOOK_SECRET_REQUIRED === "true") {
+      console.error("[Webhook] WEBHOOK_SECRET ausente em produção: requisição rejeitada (fail-closed).");
+      return false;
+    }
+    console.warn("[Webhook] WEBHOOK_SECRET não configurado (apenas desenvolvimento): aceitando requisição.");
+    return true;
   }
 
   const url = new URL(request.url);
+  const authHeader = request.headers.get("authorization") || "";
+  const bearerSecret = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   const provided =
     request.headers.get("asaas-access-token") ||
     request.headers.get("x-webhook-secret") ||
+    bearerSecret ||
     url.searchParams.get("secret") ||
     "";
 

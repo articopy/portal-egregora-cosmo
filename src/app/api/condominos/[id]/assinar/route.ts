@@ -1,33 +1,20 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { execute, queryOne } from "@/lib/db";
 import { createCustomer, createSubscription } from "@/lib/services/asaas";
-import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const { error: authError } = await requireAdmin(request);
+  if (authError) return authError;
+
   try {
-    // Only authenticated administrators can manually trigger the signature route
-    // Normal signing flow must be triggered by Assinafy webhook (/api/webhooks/assinafy)
-    const user = await getAuthenticatedUser(request);
-    if (!user || !isUserAdmin(user)) {
-      return NextResponse.json(
-        { detail: "Acesso não autorizado. Apenas administradores podem simular ou disparar a assinatura manualmente." },
-        { status: 403 }
-      );
-    }
-
     const { id } = await params;
+    const condomino = await queryOne<any>(`SELECT * FROM condominos WHERE id = ? LIMIT 1`, [id]);
 
-    // Fetch the condomino
-    const { data: condomino, error } = await supabase
-      .from("condominos")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
-
-    if (error || !condomino) {
+    if (!condomino) {
       return NextResponse.json({ detail: "Condômino não encontrado." }, { status: 404 });
     }
 
@@ -39,32 +26,20 @@ export async function POST(
     }
 
     try {
-      // 1. Create Asaas customer
       const asaasCustomerId = await createCustomer(
         condomino.nome_completo,
         condomino.email,
         condomino.cnpj_cpf,
         condomino.telefone
       );
-
-      // 2. Create monthly subscription of R$ 100
       await createSubscription(asaasCustomerId, 100.0);
 
-      // 3. Update condomino in Supabase
-      const { data: updatedCondomino, error: updateError } = await supabase
-        .from("condominos")
-        .update({
-          asaas_id: asaasCustomerId,
-          status: "ATIVO_PENDENTE_PAGAMENTO",
-        })
-        .eq("id", id)
-        .select()
-        .single();
+      await execute(
+        `UPDATE condominos SET asaas_id = ?, status = 'ATIVO_PENDENTE_PAGAMENTO' WHERE id = ?`,
+        [asaasCustomerId, id]
+      );
 
-      if (updateError) {
-        throw new Error(updateError.message);
-      }
-
+      const updatedCondomino = await queryOne<any>(`SELECT * FROM condominos WHERE id = ? LIMIT 1`, [id]);
       return NextResponse.json(updatedCondomino);
     } catch (e: any) {
       console.error("Asaas integration error:", e);

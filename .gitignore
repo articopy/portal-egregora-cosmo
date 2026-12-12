@@ -25,6 +25,7 @@ desktop.ini
 
 # Environment variables & secrets
 .env*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local
@@ -50,4 +51,14 @@ yarn-error.log*
 
 # Build archives
 *.zip
+
+# Protected local uploads storage
+/storage/
+
+# Generated seed containing production data
+database/seed_initial_data.sql
+
+# Local Obsidian workspace settings inside editorial-vault
+editorial-vault/.obsidian/
+
 

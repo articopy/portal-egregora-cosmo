@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { queryOne } from "@/lib/db";
 import { getAuthenticatedUser, isUserAdmin } from "@/lib/auth";
 
 export async function GET(
@@ -14,14 +14,9 @@ export async function GET(
 
     const { id } = await params;
     
-    // Fetch the condomino
-    const { data: condomino, error } = await supabase
-      .from("condominos")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    const condomino = await queryOne<any>(`SELECT * FROM condominos WHERE id = ? LIMIT 1`, [id]);
 
-    if (error || !condomino) {
+    if (!condomino) {
       return NextResponse.json({ detail: "Condômino não encontrado." }, { status: 404 });
     }
 

@@ -1,44 +1,50 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { execute, query, queryOne } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
-    const { data, error } = await supabase
-      .from("condominos")
-      .select("id, nome_comercial, nome_completo, email, drive_folder_url")
-      .order("nome_comercial", { ascending: true });
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json(data || []);
+    const data = await query<any>(
+      `SELECT id, nome_comercial, nome_completo, email, drive_folder_url
+       FROM condominos
+       ORDER BY nome_comercial ASC`
+    );
+    return NextResponse.json(data);
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
 
-export async function PUT(req: Request) {
+export async function PUT(request: Request) {
+  const { error } = await requireAdmin(request);
+  if (error) return error;
+
   try {
-    const body = await req.json();
+    const body = await request.json();
     const { condomino_id, drive_folder_url } = body;
 
     if (!condomino_id) {
       return NextResponse.json({ error: "condomino_id é obrigatório." }, { status: 400 });
     }
 
-    const { data, error } = await supabase
-      .from("condominos")
-      .update({ drive_folder_url: drive_folder_url || null })
-      .eq("id", condomino_id)
-      .select("id, nome_comercial, drive_folder_url")
-      .single();
+    await execute(
+      `UPDATE condominos SET drive_folder_url = ? WHERE id = ?`,
+      [drive_folder_url || null, condomino_id]
+    );
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    const updated = await queryOne<any>(
+      `SELECT id, nome_comercial, drive_folder_url FROM condominos WHERE id = ? LIMIT 1`,
+      [condomino_id]
+    );
+
+    if (!updated) {
+      return NextResponse.json({ error: "Condômino não encontrado." }, { status: 404 });
     }
 
-    return NextResponse.json(data);
+    return NextResponse.json(updated);
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }

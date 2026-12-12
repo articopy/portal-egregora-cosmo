@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { supabase } from "@/lib/supabase";
+import { fetchCurrentUser } from "@/lib/client-auth";
 
 interface Editor {
   id: string;
@@ -166,20 +166,8 @@ export default function GestaoEditoresPage() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  // Obter headers com token de autenticação
+  // Headers padrão (autenticação ocorre automaticamente via cookie HttpOnly)
   const getAuthHeaders = async (): Promise<HeadersInit> => {
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (token) {
-        return {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        };
-      }
-    } catch (e) {
-      console.warn("Erro ao ler sessão local:", e);
-    }
     return {
       "Content-Type": "application/json"
     };
@@ -189,13 +177,17 @@ export default function GestaoEditoresPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
+      const user = await fetchCurrentUser();
+      if (!user || !user.isAdmin) {
+        router.push("/login");
+        return;
+      }
+
       const headers = await getAuthHeaders();
 
-      // 1. Condôminos / Criadores diretamente do Supabase (com drive_folder_url)
-      const { data: condData, error: condErr } = await supabase
-        .from("condominos")
-        .select("id, nome_comercial, nome_completo, email, drive_folder_url")
-        .order("nome_comercial", { ascending: true });
+      // 1. Condôminos / Criadores via API autenticada (MySQL)
+      const resCond = await fetch("/api/admin/condominos-drive", { headers, credentials: "include" });
+      const condData = resCond.ok ? await resCond.json() : [];
 
       if (condData && condData.length > 0) {
         setCondominos(condData);

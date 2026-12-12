@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { execute, newId, query, queryOne } from "@/lib/db";
 import fs from "fs";
 import path from "path";
 
@@ -299,8 +299,10 @@ export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<
   let importedCount = 0;
 
   try {
-    // 1. Mapear condôminos do Supabase para vincular pagamentos aos nomes oficiais
-    const { data: conds } = await supabase.from("condominos").select("id, nome_comercial, nome_completo, email, asaas_id");
+    // 1. Mapear condôminos do MySQL para vincular pagamentos aos nomes oficiais
+    const conds = await query<any>(
+      `SELECT id, nome_comercial, nome_completo, email, asaas_id FROM condominos`
+    );
     const condominoByAsaasId = new Map<string, any>();
     const condominoByEmail = new Map<string, any>();
 
@@ -370,59 +372,48 @@ export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<
           let isDuplicate = false;
 
           // Checagem 1: por asaasId
-          const { data: byId } = await supabase
-            .from("transacoes_financeiras")
-            .select("id, status")
-            .or(`asaas_id.eq.${asaasId},descricao.ilike.%${asaasId}%`)
-            .limit(1);
+          const byId = await queryOne<any>(
+            `SELECT id, status FROM transacoes_financeiras WHERE asaas_id = ? OR LOWER(descricao) LIKE ? LIMIT 1`,
+            [asaasId, `%${String(asaasId).toLowerCase()}%`]
+          );
 
-          if (byId && byId.length > 0) {
+          if (byId) {
             isDuplicate = true;
           }
 
           // Checagem 2: por condomino no mesmo mês
           if (!isDuplicate && condomino) {
-            const checks: string[] = [];
+            const condClauses: string[] = [];
+            const condParams: any[] = [mes_referencia, "Cota Condominial"];
             if (condomino.nome_comercial) {
-              checks.push(`descricao.ilike.%${condomino.nome_comercial}%`);
+              condClauses.push("LOWER(descricao) LIKE ?");
+              condParams.push(`%${String(condomino.nome_comercial).toLowerCase()}%`);
             }
             if (condomino.nome_completo) {
-              checks.push(`descricao.ilike.%${condomino.nome_completo}%`);
+              condClauses.push("LOWER(descricao) LIKE ?");
+              condParams.push(`%${String(condomino.nome_completo).toLowerCase()}%`);
             }
-            if (checks.length > 0) {
-              const { data: byName } = await supabase
-                .from("transacoes_financeiras")
-                .select("id")
-                .eq("mes_referencia", mes_referencia)
-                .eq("categoria", "Cota Condominial")
-                .or(checks.join(","))
-                .limit(1);
+            if (condClauses.length > 0) {
+              const byName = await queryOne<any>(
+                `SELECT id FROM transacoes_financeiras
+                 WHERE mes_referencia = ? AND categoria = ? AND (${condClauses.join(" OR ")})
+                 LIMIT 1`,
+                condParams
+              );
 
-              if (byName && byName.length > 0) {
+              if (byName) {
                 isDuplicate = true;
               }
             }
           }
 
           if (!isDuplicate) {
-            const txPayload: any = {
-              tipo: "ENTRADA",
-              descricao: desc,
-              valor: valor,
-              categoria: "Cota Condominial",
-              status: "PENDENTE_APROVACAO",
-              mes_referencia,
-              data_transacao: dateStr,
-              origem: "ASAAS",
-              asaas_id: asaasId,
-            };
-
-            const { error: insErr } = await supabase.from("transacoes_financeiras").insert(txPayload);
-            if (insErr) {
-              delete txPayload.origem;
-              delete txPayload.asaas_id;
-              await supabase.from("transacoes_financeiras").insert(txPayload);
-            }
+            await execute(
+              `INSERT INTO transacoes_financeiras
+                 (id, tipo, descricao, valor, categoria, status, mes_referencia, data_transacao, origem, asaas_id)
+               VALUES (?, 'ENTRADA', ?, ?, 'Cota Condominial', 'PENDENTE_APROVACAO', ?, ?, 'ASAAS', ?)`,
+              [newId(), desc, valor, mes_referencia, dateStr.slice(0, 10), asaasId]
+            );
             importedCount++;
           }
         }
@@ -469,31 +460,18 @@ export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<
 
         const desc = `${item.description || "Transferência / Despesa Asaas"} (Ref Asaas: ${asaasId})`;
 
-        const { data: existingTx } = await supabase
-          .from("transacoes_financeiras")
-          .select("id")
-          .or(`asaas_id.eq.${asaasId},descricao.ilike.%${asaasId}%`)
-          .limit(1);
+        const existingTx = await queryOne<any>(
+          `SELECT id FROM transacoes_financeiras WHERE asaas_id = ? OR LOWER(descricao) LIKE ? LIMIT 1`,
+          [asaasId, `%${String(asaasId).toLowerCase()}%`]
+        );
 
-        if (!existingTx || existingTx.length === 0) {
-          const txPayload: any = {
-            tipo: "SAIDA",
-            descricao: desc,
-            valor: absValue,
-            categoria: "Outros",
-            status: "PENDENTE_APROVACAO",
-            mes_referencia,
-            data_transacao: dateStr,
-            origem: "ASAAS",
-            asaas_id: asaasId,
-          };
-
-          const { error: insErr } = await supabase.from("transacoes_financeiras").insert(txPayload);
-          if (insErr) {
-            delete txPayload.origem;
-            delete txPayload.asaas_id;
-            await supabase.from("transacoes_financeiras").insert(txPayload);
-          }
+        if (!existingTx) {
+          await execute(
+            `INSERT INTO transacoes_financeiras
+               (id, tipo, descricao, valor, categoria, status, mes_referencia, data_transacao, origem, asaas_id)
+             VALUES (?, 'SAIDA', ?, ?, 'Outros', 'PENDENTE_APROVACAO', ?, ?, 'ASAAS', ?)`,
+            [newId(), desc, absValue, mes_referencia, dateStr.slice(0, 10), asaasId]
+          );
           importedCount++;
         }
       }
@@ -514,14 +492,9 @@ export async function syncAsaasTransactionsHistory(mesFiltro?: string): Promise<
 
 export async function cleanupDuplicateTransactions(): Promise<{ success: boolean; removedCount: number; message: string }> {
   try {
-    const { data: allTransactions, error } = await supabase
-      .from("transacoes_financeiras")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error || !allTransactions) {
-      throw new Error(`Erro ao buscar transações: ${error?.message}`);
-    }
+    const allTransactions = await query<any>(
+      `SELECT * FROM transacoes_financeiras ORDER BY created_at DESC`
+    );
 
     const idsToDelete: string[] = [];
     const seenAsaasIds = new Set<string>();
@@ -573,9 +546,8 @@ export async function cleanupDuplicateTransactions(): Promise<{ success: boolean
     }
 
     if (idsToDelete.length > 0) {
-      // Executar exclusão em lotes
       for (const id of idsToDelete) {
-        await supabase.from("transacoes_financeiras").delete().eq("id", id);
+        await execute(`DELETE FROM transacoes_financeiras WHERE id = ?`, [id]);
       }
     }
 

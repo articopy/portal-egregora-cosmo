@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
+import { fetchCurrentUser } from '@/lib/client-auth';
 import { useRouter } from 'next/navigation';
 import styles from './treinamentos.module.css';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -157,12 +157,9 @@ const DEFAULT_AULAS: TreinamentoAula[] = [
   }
 ];
 
-// Envia o token da sessão do Supabase nas chamadas às APIs protegidas
+// Envia o cookie HttpOnly da sessão nas chamadas às APIs protegidas
 async function authedFetch(input: string, init: RequestInit = {}) {
-  const { data: { session } } = await supabase.auth.getSession();
-  const headers = new Headers(init.headers || {});
-  if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
-  return fetch(input, { ...init, headers });
+  return fetch(input, { ...init, credentials: 'include' });
 }
 
 export default function TreinamentosPage() {
@@ -342,85 +339,30 @@ export default function TreinamentosPage() {
     }
   }
 
-  // Load session & data from Supabase
+  // Load session & data from authenticated MySQL APIs
   useEffect(() => {
     async function loadSessionAndData() {
       setIsLoadingContent(true);
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        let loggedEmail = '';
-        let isAdminUser = false;
-        let loggedUser: any = null;
-
-        if (session && session.user) {
-          loggedUser = session.user;
-          setCurrentUser(session.user);
-          loggedEmail = session.user.email?.trim().toLowerCase() || '';
-          const ADMIN_EMAILS = [
-            'admin@portal.cosmoalmatv.com.br',
-            'alexandre.p@portal.cosmoalmatv.com.br',
-            'marcos.caram@portal.cosmoalmatv.com.br',
-            'carlos.falcon@portal.cosmoalmatv.com.br',
-            'articopyagencia@gmail.com',
-            'marcos.caram@gmail.com',
-            'alexandre.tjk@gmail.com'
-          ];
-          isAdminUser = ADMIN_EMAILS.includes(loggedEmail) || session.user.user_metadata?.role === 'admin';
-          setUserRole(isAdminUser ? 'admin' : 'creator');
-        } else {
+        const user = await fetchCurrentUser();
+        if (!user) {
           setUserRole('creator');
+          router.push('/login');
+          return;
         }
 
-        // Fetch condominos
-        const { data: condData } = await supabase.from('condominos').select('*');
-        if (condData && condData.length > 0) {
-          setCondominos(condData);
-          if (loggedEmail) {
-            const foundCond = condData.find((c: any) => c.email?.trim().toLowerCase() === loggedEmail);
-            if (foundCond) {
-              setCurrentCondominoId(foundCond.id);
-            } else if (!isAdminUser) {
-              const foundByName = condData.find((c: any) => 
-                c.nome_comercial?.trim().toLowerCase() === loggedUser?.user_metadata?.nome?.trim().toLowerCase()
-              );
-              if (foundByName) {
-                setCurrentCondominoId(foundByName.id);
-              }
-            }
-          }
-        }
+        setCurrentUser(user);
+        setUserRole(user.isAdmin ? 'admin' : 'creator');
 
-        // Fetch DB data from Supabase directly
-        const { data: modulosDB, error: modErr } = await supabase
-          .from('treinamento_modulos')
-          .select('*')
-          .order('ordem', { ascending: true });
-
-        if (!modErr && Array.isArray(modulosDB)) {
-          setModulos(modulosDB);
-        }
-
-        const { data: aulasDB, error: aulErr } = await supabase
-          .from('treinamento_aulas')
-          .select('*')
-          .order('ordem', { ascending: true });
-
-        if (!aulErr && Array.isArray(aulasDB)) {
-          setAulas(aulasDB);
-        }
-
-        const { data: progressoDB } = await supabase.from('treinamento_progresso').select('*');
-        if (progressoDB && Array.isArray(progressoDB)) {
-          setProgressos(progressoDB);
-        }
-
-        const { data: comentariosDB } = await supabase
-          .from('treinamento_comentarios')
-          .select('*')
-          .order('created_at', { ascending: true });
-
-        if (comentariosDB && Array.isArray(comentariosDB)) {
-          setComentarios(comentariosDB);
+        const res = await authedFetch('/api/treinamentos');
+        if (res.ok) {
+          const payload = await res.json();
+          if (Array.isArray(payload.condominos)) setCondominos(payload.condominos);
+          if (payload.currentCondominoId) setCurrentCondominoId(payload.currentCondominoId);
+          if (Array.isArray(payload.modulos)) setModulos(payload.modulos);
+          if (Array.isArray(payload.aulas)) setAulas(payload.aulas);
+          if (Array.isArray(payload.progresso)) setProgressos(payload.progresso);
+          if (Array.isArray(payload.comentarios)) setComentarios(payload.comentarios);
         }
       } catch (err) {
         console.error('Erro ao carregar dados da Academia:', err);
@@ -429,7 +371,7 @@ export default function TreinamentosPage() {
       }
     }
     loadSessionAndData();
-  }, []);
+  }, [router]);
 
   // Helper: Video Embed Resolver (YouTube & Vimeo)
   function getEmbedUrl(provider: 'youtube' | 'vimeo', url: string): string {
@@ -537,24 +479,17 @@ export default function TreinamentosPage() {
     setProgressos(newProgressList);
 
     try {
-      if (isCompleted) {
-        await supabase
-          .from('treinamento_progresso')
-          .delete()
-          .match({ condomino_id: condominoId, aula_id: aulaId });
-      } else {
-        await supabase
-          .from('treinamento_progresso')
-          .upsert({
-            condomino_id: condominoId,
-            aula_id: aulaId,
-            concluido: true,
-            concluido_em: now,
-            updated_at: now
-          }, { onConflict: 'condomino_id, aula_id' });
-      }
+      await authedFetch('/api/treinamentos/progresso', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          condomino_id: condominoId,
+          aula_id: aulaId,
+          concluido: !isCompleted
+        })
+      });
     } catch (e) {
-      console.warn('Progresso salvo localmente (Supabase sync pendente)');
+      console.warn('Progresso salvo localmente (sync pendente)');
     }
   }
 
@@ -603,19 +538,7 @@ export default function TreinamentosPage() {
       if (data && data.success && data.comment) {
         setComentarios((prev) => [...prev, data.comment]);
       } else {
-        // Fallback local insert
-        const { data: fallbackComm } = await supabase
-          .from('treinamento_comentarios')
-          .insert({
-            aula_id: commentPayload.aula_id,
-            autor_id: commentPayload.autor_id,
-            autor_nome: commentPayload.autor_nome,
-            autor_role: commentPayload.autor_role,
-            comentario: commentPayload.comentario
-          })
-          .select()
-          .single();
-        if (fallbackComm) setComentarios((prev) => [...prev, fallbackComm]);
+        alert(data?.error || 'Erro ao enviar comentário.');
       }
     } catch (e) {
       console.error('Erro ao enviar comentário:', e);
@@ -668,20 +591,7 @@ export default function TreinamentosPage() {
       if (data && data.success && data.comment) {
         setComentarios((prev) => [...prev, data.comment]);
       } else {
-        // Fallback local insert
-        const { data: fallbackReply } = await supabase
-          .from('treinamento_comentarios')
-          .insert({
-            aula_id: replyPayload.aula_id,
-            autor_id: replyPayload.autor_id,
-            autor_nome: replyPayload.autor_nome,
-            autor_role: replyPayload.autor_role,
-            comentario: replyPayload.comentario,
-            resposta_de_id: replyPayload.resposta_de_id
-          })
-          .select()
-          .single();
-        if (fallbackReply) setComentarios((prev) => [...prev, fallbackReply]);
+        alert(data?.error || 'Erro ao responder dúvida.');
       }
     } catch (e) {
       console.error('Erro ao responder dúvida:', e);
@@ -695,49 +605,49 @@ export default function TreinamentosPage() {
 
     try {
       if (editingModulo.id && !editingModulo.id.startsWith('mod-')) {
-        // Edit existing in Supabase
-        const { data, error } = await supabase
-          .from('treinamento_modulos')
-          .update({
-            titulo: editingModulo.titulo,
-            descricao: editingModulo.descricao || '',
-            icone: editingModulo.icone || '🎬',
-            ordem: Number(editingModulo.ordem) || 0,
-            obrigatorio: Boolean(editingModulo.obrigatorio),
-            ativo: true
+        const res = await authedFetch('/api/treinamentos', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'modulo',
+            id: editingModulo.id,
+            data: {
+              titulo: editingModulo.titulo,
+              descricao: editingModulo.descricao || '',
+              icone: editingModulo.icone || '🎬',
+              ordem: Number(editingModulo.ordem) || 0,
+              obrigatorio: Boolean(editingModulo.obrigatorio),
+              ativo: true
+            }
           })
-          .eq('id', editingModulo.id)
-          .select()
-          .single();
-
-        if (error) {
-          console.error("Erro ao atualizar módulo no Supabase:", error);
-          alert("Erro ao salvar no banco de dados: " + error.message);
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert("Erro ao salvar no banco de dados: " + (data.error || 'Erro desconhecido'));
           return;
         }
-
         setModulos((prev) => prev.map((m) => (m.id === editingModulo.id ? data : m)));
       } else {
-        // Create new in Supabase
-        const { data, error } = await supabase
-          .from('treinamento_modulos')
-          .insert({
-            titulo: editingModulo.titulo,
-            descricao: editingModulo.descricao || '',
-            icone: editingModulo.icone || '🎬',
-            ordem: Number(editingModulo.ordem) || modulos.length + 1,
-            obrigatorio: Boolean(editingModulo.obrigatorio),
-            ativo: true
+        const res = await authedFetch('/api/treinamentos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'modulo',
+            data: {
+              titulo: editingModulo.titulo,
+              descricao: editingModulo.descricao || '',
+              icone: editingModulo.icone || '🎬',
+              ordem: Number(editingModulo.ordem) || modulos.length + 1,
+              obrigatorio: Boolean(editingModulo.obrigatorio),
+              ativo: true
+            }
           })
-          .select()
-          .single();
-
-        if (error) {
-          console.error("Erro ao criar módulo no Supabase:", error);
-          alert("Erro ao criar módulo no banco de dados: " + error.message);
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert("Erro ao criar módulo no banco de dados: " + (data.error || 'Erro desconhecido'));
           return;
         }
-
         setModulos((prev) => [...prev, data]);
       }
       setIsModuloModalOpen(false);
@@ -753,10 +663,12 @@ export default function TreinamentosPage() {
     if (!confirm('Deseja realmente excluir esta Trilha/Módulo e todas as suas aulas?')) return;
     try {
       if (!id.startsWith('mod-')) {
-        const { error } = await supabase.from('treinamento_modulos').delete().eq('id', id);
-        if (error) {
-          console.error("Erro ao excluir módulo no Supabase:", error);
-          alert("Erro ao excluir do banco de dados: " + error.message);
+        const res = await authedFetch(`/api/treinamentos?entity=modulo&id=${encodeURIComponent(id)}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          alert("Erro ao excluir do banco de dados: " + (errData.error || 'Erro desconhecido'));
           return;
         }
       }
@@ -778,55 +690,55 @@ export default function TreinamentosPage() {
 
     try {
       if (editingAula.id && !editingAula.id.startsWith('aula-')) {
-        // Edit existing in Supabase
-        const { data, error } = await supabase
-          .from('treinamento_aulas')
-          .update({
-            modulo_id: editingAula.modulo_id,
-            titulo: editingAula.titulo,
-            descricao: editingAula.descricao || '',
-            video_provider: editingAula.video_provider || 'youtube',
-            video_url: editingAula.video_url,
-            thumbnail_url: editingAula.thumbnail_url || '',
-            duracao_minutos: Number(editingAula.duracao_minutos) || 1,
-            ordem: Number(editingAula.ordem) || 0,
-            materiais_anexos: editingAula.materiais_anexos || []
+        const res = await authedFetch('/api/treinamentos', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'aula',
+            id: editingAula.id,
+            data: {
+              modulo_id: editingAula.modulo_id,
+              titulo: editingAula.titulo,
+              descricao: editingAula.descricao || '',
+              video_provider: editingAula.video_provider || 'youtube',
+              video_url: editingAula.video_url,
+              thumbnail_url: editingAula.thumbnail_url || '',
+              duracao_minutos: Number(editingAula.duracao_minutos) || 1,
+              ordem: Number(editingAula.ordem) || 0,
+              materiais_anexos: editingAula.materiais_anexos || []
+            }
           })
-          .eq('id', editingAula.id)
-          .select()
-          .single();
-
-        if (error) {
-          console.error("Erro ao atualizar aula no Supabase:", error);
-          alert("Erro ao salvar aula no banco de dados: " + error.message);
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert("Erro ao salvar aula no banco de dados: " + (data.error || 'Erro desconhecido'));
           return;
         }
-
         setAulas((prev) => prev.map((a) => (a.id === editingAula.id ? data : a)));
       } else {
-        // Create new in Supabase
-        const { data, error } = await supabase
-          .from('treinamento_aulas')
-          .insert({
-            modulo_id: editingAula.modulo_id,
-            titulo: editingAula.titulo,
-            descricao: editingAula.descricao || '',
-            video_provider: editingAula.video_provider || 'youtube',
-            video_url: editingAula.video_url,
-            thumbnail_url: editingAula.thumbnail_url || '',
-            duracao_minutos: Number(editingAula.duracao_minutos) || 1,
-            ordem: Number(editingAula.ordem) || aulas.length + 1,
-            materiais_anexos: editingAula.materiais_anexos || []
+        const res = await authedFetch('/api/treinamentos', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entity: 'aula',
+            data: {
+              modulo_id: editingAula.modulo_id,
+              titulo: editingAula.titulo,
+              descricao: editingAula.descricao || '',
+              video_provider: editingAula.video_provider || 'youtube',
+              video_url: editingAula.video_url,
+              thumbnail_url: editingAula.thumbnail_url || '',
+              duracao_minutos: Number(editingAula.duracao_minutos) || 1,
+              ordem: Number(editingAula.ordem) || aulas.length + 1,
+              materiais_anexos: editingAula.materiais_anexos || []
+            }
           })
-          .select()
-          .single();
-
-        if (error) {
-          console.error("Erro ao criar aula no Supabase:", error);
-          alert("Erro ao criar videoaula no banco de dados: " + error.message);
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert("Erro ao criar videoaula no banco de dados: " + (data.error || 'Erro desconhecido'));
           return;
         }
-
         setAulas((prev) => [...prev, data]);
       }
       setIsAulaModalOpen(false);
@@ -842,10 +754,12 @@ export default function TreinamentosPage() {
     if (!confirm('Deseja realmente excluir esta videoaula?')) return;
     try {
       if (!id.startsWith('aula-')) {
-        const { error } = await supabase.from('treinamento_aulas').delete().eq('id', id);
-        if (error) {
-          console.error("Erro ao excluir aula no Supabase:", error);
-          alert("Erro ao excluir do banco de dados: " + error.message);
+        const res = await authedFetch(`/api/treinamentos?entity=aula&id=${encodeURIComponent(id)}`, {
+          method: 'DELETE'
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          alert("Erro ao excluir do banco de dados: " + (errData.error || 'Erro desconhecido'));
           return;
         }
       }
@@ -2180,7 +2094,7 @@ export default function TreinamentosPage() {
                       className={styles.modalUploadBtn}
                       style={{ cursor: isUploadingAnexo ? 'not-allowed' : 'pointer' }}
                     >
-                      {isUploadingAnexo ? '⏳ Enviando arquivo ao Supabase...' : '📁 Escolher PDF ou Arquivo do Computador'}
+                      {isUploadingAnexo ? '⏳ Enviando arquivo com segurança...' : '📁 Escolher PDF ou Arquivo do Computador'}
                     </label>
                     <p className={styles.modalUploadHelp}>
                       Formatos aceitos: PDF, DOCX, ZIP, Imagens (até 100MB). O arquivo será salvo diretamente na nuvem da Egrégora.

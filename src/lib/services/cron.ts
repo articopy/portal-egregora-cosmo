@@ -1,4 +1,4 @@
-import { supabase } from "../supabase";
+import { execute, query, queryOne } from "../db";
 import { fetchWeeklyUploadsCount } from "./youtube";
 
 interface AuditResult {
@@ -10,11 +10,10 @@ interface AuditResult {
   status_valido: boolean;
 }
 
-export async function runWeeklyYoutubeAudit(mockOverrideUploads: Record<string, number> | null = null): Promise<any> {
-  // Determine week code (e.g. 2026-W23)
+export async function runWeeklyYoutubeAudit(
+  mockOverrideUploads: Record<string, number> | null = null
+): Promise<any> {
   const today = new Date();
-  
-  // Calculate ISO week number
   const target = new Date(today.valueOf());
   const dayNr = (today.getDay() + 6) % 7;
   target.setDate(target.getDate() - dayNr + 3);
@@ -27,28 +26,18 @@ export async function runWeeklyYoutubeAudit(mockOverrideUploads: Record<string, 
   const year = today.getFullYear();
   const semanaCodigo = `${year}-W${String(weekNum).padStart(2, "0")}`;
 
-  // Time 7 days ago in ISO format
   const sevenDaysAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
   const publishedAfterStr = sevenDaysAgo.toISOString();
 
-  // Get all condominos
-  const { data: condominos, error: fetchError } = await supabase
-    .from("condominos")
-    .select("*");
-
-  if (fetchError || !condominos) {
-    throw new Error(`Failed to fetch condominos for audit: ${fetchError?.message}`);
-  }
-
+  const condominos = await query<any>(`SELECT * FROM condominos`);
   const results: AuditResult[] = [];
 
   for (const c of condominos) {
-    // Only audit active/blocked creators
     if (c.status !== "ATIVO_ADIMPLENTE" && c.status !== "BLOQUEADO_ASSIDUIDADE") {
       continue;
     }
 
-    let uploadsCount = 2; // Default
+    let uploadsCount = 2;
     if (mockOverrideUploads && mockOverrideUploads[c.id] !== undefined) {
       uploadsCount = mockOverrideUploads[c.id];
     } else {
@@ -62,45 +51,30 @@ export async function runWeeklyYoutubeAudit(mockOverrideUploads: Record<string, 
 
     if (!isValid) {
       newStatus = "BLOQUEADO_ASSIDUIDADE";
-    } else {
-      if (oldStatus === "BLOQUEADO_ASSIDUIDADE") {
-        newStatus = "ATIVO_ADIMPLENTE";
-      }
+    } else if (oldStatus === "BLOQUEADO_ASSIDUIDADE") {
+      newStatus = "ATIVO_ADIMPLENTE";
     }
 
-    // Upsert the video delivery record
-    const { data: existingEntry } = await supabase
-      .from("entregas_video")
-      .select("*")
-      .eq("condomino_id", c.id)
-      .eq("semana_codigo", semanaCodigo)
-      .single();
+    const existingEntry = await queryOne<any>(
+      `SELECT id FROM entregas_video WHERE condomino_id = ? AND semana_codigo = ? LIMIT 1`,
+      [c.id, semanaCodigo]
+    );
 
     if (existingEntry) {
-      await supabase
-        .from("entregas_video")
-        .update({
-          qtd_entregue: uploadsCount,
-          status_valido: isValid,
-        })
-        .eq("id", existingEntry.id);
+      await execute(
+        `UPDATE entregas_video SET qtd_entregue = ?, status_valido = ? WHERE id = ?`,
+        [uploadsCount, isValid ? 1 : 0, existingEntry.id]
+      );
     } else {
-      await supabase
-        .from("entregas_video")
-        .insert({
-          condomino_id: c.id,
-          semana_codigo: semanaCodigo,
-          qtd_entregue: uploadsCount,
-          status_valido: isValid,
-        });
+      await execute(
+        `INSERT INTO entregas_video (condomino_id, semana_codigo, qtd_entregue, status_valido)
+         VALUES (?, ?, ?, ?)`,
+        [c.id, semanaCodigo, uploadsCount, isValid ? 1 : 0]
+      );
     }
 
-    // Update status if changed
     if (newStatus !== oldStatus) {
-      await supabase
-        .from("condominos")
-        .update({ status: newStatus })
-        .eq("id", c.id);
+      await execute(`UPDATE condominos SET status = ? WHERE id = ?`, [newStatus, c.id]);
     }
 
     results.push({

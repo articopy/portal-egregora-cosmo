@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
+import { fetchCurrentUser, logoutCurrentUser } from '@/lib/client-auth';
 import { useRouter } from 'next/navigation';
 import styles from './otimizador.module.css';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -259,29 +259,16 @@ export default function OtimizadorPage() {
   // 1. Validar autenticação de Administrador e buscar chaves
   useEffect(() => {
     async function checkAuth() {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
+      const user = await fetchCurrentUser();
+      if (!user) {
         router.push('/login');
         return;
       }
-      
-      const user = session.user;
-      setCurrentUser(user);
-      const token = session.access_token;
-      setSessionToken(token);
 
-      const adminEmails = [
-        "admin@portal.cosmoalmatv.com.br",
-        "alexandre.p@portal.cosmoalmatv.com.br",
-        "marcos.caram@portal.cosmoalmatv.com.br",
-        "carlos.falcon@portal.cosmoalmatv.com.br",
-        "articopyagencia@gmail.com",
-        "marcos.caram@gmail.com",
-        "alexandre.tjk@gmail.com"
-      ];
-      const isUserAdmin = adminEmails.includes(user.email || "") || user.user_metadata?.role === "admin";
-      
-      if (!isUserAdmin) {
+      setCurrentUser(user);
+      setSessionToken('cookie-session');
+
+      if (!user.isAdmin) {
         setIsAdmin(false);
         showToast('Acesso negado. Apenas administradores podem acessar esta ferramenta.');
         setTimeout(() => router.push('/'), 2500);
@@ -289,7 +276,7 @@ export default function OtimizadorPage() {
         setIsAdmin(true);
         try {
           const res = await fetch('/api/configs/keys-status', {
-            headers: { 'Authorization': `Bearer ${token}` }
+            credentials: 'include'
           });
           if (res.ok) {
             const keysStatus = await res.json();
@@ -317,17 +304,17 @@ export default function OtimizadorPage() {
     }
   }, [isAdmin, serverHasGeminiKey]);
 
-  // 3. Buscar Condôminos / Criadores no Supabase
+  // 3. Buscar Condôminos / Criadores via API autenticada (MySQL)
   const fetchCreators = async () => {
     setIsLoadingCreators(true);
     try {
-      const { data, error } = await supabase
-        .from('condominos')
-        .select('id, nome_comercial, email, perfil_editorial, youtube_id')
-        .order('nome_comercial', { ascending: true });
-
-      if (!error && data) {
-        setCreators(data);
+      const res = await fetch('/api/condominos', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          data.sort((a: any, b: any) => (a.nome_comercial || '').localeCompare(b.nome_comercial || ''));
+          setCreators(data);
+        }
       }
     } catch (err) {
       console.error('Erro ao carregar criadores:', err);
@@ -473,12 +460,14 @@ export default function OtimizadorPage() {
         logo_url: creatorLogoUrl
       };
 
-      const { error } = await supabase
-        .from('condominos')
-        .update({ perfil_editorial: updatedEditorial })
-        .eq('id', selectedCreatorId);
+      const res = await fetch(`/api/condominos/${selectedCreatorId}/perfil-editorial`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedEditorial),
+      });
 
-      if (!error) {
+      if (res.ok) {
         setCreators(prev => prev.map(c => c.id === selectedCreatorId ? { ...c, perfil_editorial: updatedEditorial } : c));
         showToast(`Marca fixada com sucesso como padrão oficial de ${selectedCreator?.nome_comercial}!`);
       } else {
@@ -502,10 +491,12 @@ export default function OtimizadorPage() {
     try {
       const currentEditorial = selectedCreator?.perfil_editorial || {};
       const updatedEditorial = { ...currentEditorial, logo_url: '' };
-      await supabase
-        .from('condominos')
-        .update({ perfil_editorial: updatedEditorial })
-        .eq('id', selectedCreatorId);
+      await fetch(`/api/condominos/${selectedCreatorId}/perfil-editorial`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedEditorial),
+      });
 
       setCreators(prev => prev.map(c => c.id === selectedCreatorId ? { ...c, perfil_editorial: updatedEditorial } : c));
       showToast('Marca do criador desvinculada.');
@@ -646,10 +637,12 @@ Gerado automaticamente pelo Otimizador YouTube • Portal Cosmo Alma TV
         try {
           const currentEditorial = selectedCreator?.perfil_editorial || {};
           const updatedEditorial = { ...currentEditorial, logo_url: result };
-          await supabase
-            .from('condominos')
-            .update({ perfil_editorial: updatedEditorial })
-            .eq('id', selectedCreatorId);
+          await fetch(`/api/condominos/${selectedCreatorId}/perfil-editorial`, {
+            method: 'PUT',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedEditorial),
+          });
           setCreators(prev => prev.map(c => c.id === selectedCreatorId ? { ...c, perfil_editorial: updatedEditorial } : c));
         } catch (err) {
           console.warn('Erro ao salvar logo:', err);
@@ -845,8 +838,7 @@ ${processedText}`;
 
     try {
       const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${sessionToken}`
+        'Content-Type': 'application/json'
       };
       if (geminiKey) {
         headers['x-gemini-api-key'] = geminiKey;
@@ -859,6 +851,7 @@ ${processedText}`;
 
       const res = await fetch('/api/gemini/generate', {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify({
           prompt: promptText,
@@ -914,8 +907,7 @@ ${processedText}`;
     setIsGeneratingNano(true);
     try {
       const headers: HeadersInit = {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${sessionToken}`
+        'Content-Type': 'application/json'
       };
       if (geminiKey) {
         headers['x-gemini-api-key'] = geminiKey;
@@ -928,6 +920,7 @@ ${processedText}`;
 
       const res = await fetch('/api/youtube-creator/generate-thumbnail', {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify({
           thumbnailTitle: nanoTitle,
@@ -1100,7 +1093,7 @@ ${processedText}`;
             </span>
             <button
               onClick={async () => {
-                await supabase.auth.signOut();
+                await logoutCurrentUser();
                 router.push('/');
               }}
               className="mt-2 w-full text-center px-3 py-2 rounded-lg text-xs font-semibold bg-red-950/40 text-red-400 hover:text-red-300 border border-red-900/50 hover:bg-red-900/30 transition-all cursor-pointer flex items-center justify-center gap-1"
