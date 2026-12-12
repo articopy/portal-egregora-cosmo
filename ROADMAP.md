@@ -5,7 +5,7 @@
 
 ```text
 [Fases 1–4: MVP → Portal Completo] ➔ [Fase 5: Segurança & MySQL Hostinger] ➔ [Fase 6: Arquitetura com Agentes de IA]
-            ✅ Concluídas                         ✅ Concluída (Dez/2026)                🚧 Em Análise Arquitetural
+            ✅ Concluídas                         ✅ Concluída (Dez/2026)                ✅ Concluída (Dez/2026)
 ```
 
 ---
@@ -41,38 +41,38 @@
 
 ---
 
-## ✅/🚧 Fase 6 — Nova Arquitetura do Portal com Agentes de IA
+## ✅ Fase 6 — Nova Arquitetura do Portal com Agentes de IA (Concluída em Dez/2026)
 
-**Objetivo:** Transformar as chamadas pontuais de IA existentes em uma **camada arquitetural unificada de Orquestração de Agentes / Skills** sobre MySQL 8 + Next.js 16.5 (Hostinger), começando pela **Nova Gestão de Pautas v2** e preparando a base para agentes transversais no portal.
+**Objetivo:** Transformar as chamadas pontuais de IA existentes em uma **camada arquitetural unificada de Orquestração de Agentes / Skills** sobre MySQL 8 + Next.js 16.5 (Hostinger), integrando **Gestão de Pautas v2**, **YouTube Analytics OAuth 2.0** e **Agentes Transversais (Skills 1 a 6)**.
 
 ### ✅ Bloco 6.1 — Núcleo de Orquestração de Agentes (`src/lib/agents/`) — Implementado (Dez/2026)
-- [x] Arquitetura do **Orquestrador Central** (`gemini-orchestrator.ts`) com contratos JSON `zod`, retry de autocorreção, backoff `429`/`503`, fallback de modelos configurável via env/`portal_configs`, rotação `GEMINI_API_KEY_FALLBACK` e sanitização anti-thumbnail.
-- [x] Tabelas de governança no MySQL (`youtube_videos_catalog`, `agent_runs`, `editorial_cycles`, `pautas_v2`) com auto-init não destrutivo.
-- [x] **Cofre Obsidian (`editorial-vault/`)** com 3 Skills, 8 DNAs de criadores, templates e leitor com cache + context budgeting (`vault-loader.ts`), incluído no pacote Hostinger (`pack-source.js` / `build-deploy.js`, excluindo `.obsidian/`).
-- [x] Motor **anti-duplicidade semântica (≥ 75%)** compatível com MySQL 8 (`dedup.ts` com embeddings em cache + cosseno em Node.js).
+- [x] Arquitetura do **Orquestrador Central** (`gemini-orchestrator.ts`) com contratos JSON `zod`, retry de autocorreção, backoff `429`/`503`, fallback de modelos (`gemini-pro-latest`, `gemini-flash-latest`, `gemini-3.5-flash-lite`) configurável via env/`portal_configs`, rotação `GEMINI_API_KEY_FALLBACK` e sanitização anti-thumbnail.
+- [x] Tabelas de governança no MySQL (`youtube_videos_catalog`, `agent_runs`, `editorial_cycles`, `pautas_v2`, `youtube_oauth_tokens`, `youtube_video_analytics`, `executive_briefings`) com auto-init não destrutivo.
+- [x] **Cofre Obsidian (`editorial-vault/`)** com **6 Skills** (`skill-1` a `skill-6`), 8 DNAs de criadores, templates e leitor com cache + context budgeting (`vault-loader.ts`), incluído no pacote Hostinger (`pack-source.js` / `build-deploy.js`, excluindo `.obsidian/`).
+- [x] Motor **anti-duplicidade semântica (≥ 75%)** compatível com MySQL 8 (`dedup.ts` com `gemini-embedding-001` em cache + cosseno em Node.js).
 
 ### ✅ Bloco 6.2 — Nova Gestão de Pautas v2 (Primeiro Módulo Multi-Agentes) — Implementado (Dez/2026)
-- [x] **Skill 1 (Métricas YouTube & Anti-Duplicidade):** enriquecimento do YouTube Data API v3 (`videos?part=snippet,contentDetails,statistics`) + seleção de vídeos-alvo para referência cruzada nos Shorts.
+- [x] **Skill 1 (Métricas YouTube & Anti-Duplicidade):** enriquecimento do YouTube Data API v3 + métricas privadas OAuth (`youtube_video_analytics`) + seleção de vídeos-alvo para referência cruzada nos Shorts.
 - [x] **Skill 2 (Curadoria de Pauta, DNA & Triagem):** grade mensal padrão (**4 Vídeos Longos + 12 Shorts inéditos/mês**) + **Copiloto de Ideia Original** com **Via Rápida** (`< 0.75` e sem violação de linhas vermelhas → `approved`).
 - [x] **Skill 3 (Roteiro & Referência Cruzada):** roteiros longos (4 blocos) e Shorts inéditos (`< 60s` com CTA cruzado) + teleprompter + exportação `.md`/`.txt`/`.docx` sem campos de thumbnail.
-- [x] **Duas Interfaces Dedicadas:**
-  - Painel Administrativo/Produção (`/gestao-pautas`) com sync por criador, geração 4+12, revisão/edição inline, publicação e telemetria `agent_runs`.
-  - Estúdio Simplificado do Criador (`EstudioPautasV2.tsx` em `/creator`) com abas Longos/Shorts, Copiloto "Nova Ideia Original", leitor Teleprompter, exportação e atalho **1 clique "Enviar para Edição"** → `demandas_edicao`.
+- [x] **Duas Interfaces Dedicadas & Esteira Espelhada:**
+  - Painel Administrativo/Produção (`/gestao-pautas`) com Calendário Mensal (4×4), Kanban 4 colunas drag-and-drop, criação manual de slots, modal de envio **E-mail HTML + WhatsApp**, Central de Agentes & OAuth e telemetria `agent_runs`.
+  - Estúdio Simplificado do Criador (`EstudioPautasV2.tsx` em `/creator/roteiros`) com Kanban espelhado em 3 colunas, Copiloto "Nova Ideia Original", leitor Teleprompter, exportação e atalho **1 clique "Enviar para Edição"** → `demandas_edicao`.
 
-### Bloco 6.3 — Integração YouTube Analytics OAuth 2.0 (Evolução Cósmica Real)
-- [ ] Conectar OAuth 2.0 do canal Cosmo Alma TV para coletar métricas privadas indisponíveis na API Key pública (**CTR de impressão, retenção aos 30s, retenção média, watch time e retorno de audiência**).
-- [ ] Alimentar simultaneamente a **Skill 1 (Pautas)** e o **Consultor de Performance Automatizado** ([performance-criador-code-1782188237718.md](./performance-criador-code-1782188237718.md)).
+### ✅ Bloco 6.3 — Integração YouTube Analytics OAuth 2.0 (Evolução Cósmica Real) — Implementado (Dez/2026)
+- [x] Fluxo completo **YouTube Analytics OAuth 2.0** (`/api/admin/youtube/oauth/{start,callback,status,sync}` + `src/lib/services/youtube-analytics.ts`) com tokens criptografados AES-256-GCM no MySQL (`youtube_oauth_tokens`) e coleta em lote de Watch Time, Retenção Média, Retenção 30s orgânica e Inscritos Ganhos (`youtube_video_analytics`). *(Aguarda apenas cadastro de `GOOGLE_OAUTH_CLIENT_ID` e `GOOGLE_OAUTH_CLIENT_SECRET` no Google Cloud Console + hPanel para ativar o sync do canal).*
+- [x] Alimentação simultânea da **Skill 1 (Pautas)** e do **Checklist de Evolução Cósmica** (`/api/condominos/[id]/performance` + aba `/creator/cosmica`), com fallback inteligente para métricas públicas enquanto o OAuth não for conectado.
 
-### Bloco 6.4 — Expansão para Agentes Transversais no Portal (Visão Futura)
-- [ ] **Agente SEO/GEO & Embalagem:** evoluir `/otimizador-youtube` para consumir diretamente a pauta/roteiro aprovado + transcrição do Descript + `cerebro_seo_geo.md` como uma Skill conectada à mesma esteira.
-- [ ] **Agente Operacional & Diretoria:** síntese periódica para sócios (saúde da grade, gargalos de edição, inadimplência Asaas, assiduidade e projeção de split).
-- [ ] **Agente de Academia & Onboarding:** recomendações personalizadas de aulas da Academia Cosmo baseadas nos diagnósticos de performance de cada criador.
+### ✅ Bloco 6.4 — Agentes Transversais no Portal (Skills 4, 5 e 6) — Implementado (Dez/2026)
+- [x] **Skill 4 — Agente SEO/GEO & Embalagem Pós-Gravação (`/otimizador-youtube` + `/api/admin/agents/seo-packaging`):** importa pautas gravadas/aprovadas de `pautas_v2`, combina com DNA + `cerebro_seo_geo.md` + transcrição opcional e preenche em 1 clique os 6 outputs (Títulos, Descrição GEO, Tags, Conceito + Texto de Thumbnail para Nano Banana, Shopping e Comentário Fixado — uso exclusivo gestão).
+- [x] **Skill 5 — Agente Operacional & Diretoria (`/gestao-pautas` aba `Agentes & OAuth` + `/api/admin/agents/diretoria-briefing`):** consolida adimplência, ciclos de Pautas V2, esteira de edição, caixa do mês e custos de IA em `executive_briefings` com disparo SMTP para os sócios ativos.
+- [x] **Skill 6 — Agente Mentor da Academia Cosmo (`/creator/cosmica` + `/api/condominos/[id]/academia-recomendacoes`):** cruza o diagnóstico da Evolução Cósmica com as aulas pendentes da Academia Cosmo e recomenda até 3 aulas prioritárias ao criador (respeitando governança sem sugestões de thumbnail).
 
 ---
 
-## Decisões Arquiteturais em Aberto para Análise
-1. **Runtime dos Agentes:** Orquestração nativa em TypeScript dentro do próprio Next.js (`src/lib/agents/`) vs. serviço/worker dedicado externo (considerando limites de memória/timeout da Hostinger).
-2. **Escopo de Dados YouTube na Fase 6.2:** Iniciar a Skill 1 já com **YouTube Analytics OAuth 2.0** ou lançar v2.1 com **YouTube Data API v3** (views/likes/comentários/catálogo) + importação manual de CSV/PDF do YouTube Studio e plugar OAuth na sequência.
-3. **Provedor de LLM:** Padronizar 100% em Google Gemini (`gemini-2.5-pro` para raciocínio/curadoria + `gemini-2.5-flash` para roteiros/triagem + `gemini-embedding-001` para anti-duplicidade) ou criar abstração multi-provedor (Gemini / OpenAI / Anthropic).
-4. **Migração de Dados Existentes:** Evoluir as tabelas atuais `pautas_sugeridas` e `roteiros_criador` ou criar tabelas v2 mantendo histórico legado para leitura.
-5. **Governança de Prompts/Skills:** Manter prompts das Skills versionados em arquivos `.md` no repositório (como `cerebro_seo_geo.md`) ou editáveis via painel Admin no MySQL.
+## Decisões Arquiteturais Consolidadas
+1. **Runtime dos Agentes:** Orquestração nativa em TypeScript dentro do Next.js (`src/lib/agents/`) com processamento por criador/ação para respeitar limites de timeout do Phusion Passenger.
+2. **Escopo de Dados YouTube:** Híbrido — YouTube Data API v3 (catálogo público) + YouTube Analytics OAuth 2.0 (métricas privadas de retenção e watch time).
+3. **Provedor de LLM:** Padronizado em Google Gemini AI Studio (`generativelanguage.googleapis.com`) com cadeia configurável (`gemini-pro-latest`, `gemini-flash-latest`, `gemini-3.5-flash-lite`, `gemini-embedding-001`) e rotação de chave fallback.
+4. **Persistência MySQL 8:** Novas tabelas v2 dedicadas mantendo histórico legado intacto.
+5. **Governança de Prompts/Skills:** Versionados em Markdown no Cofre Obsidian (`editorial-vault/03-Skills/skill-1..6*.md`) + `src/app/otimizador-youtube/cerebro_seo_geo.md`.

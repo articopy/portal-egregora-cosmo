@@ -193,6 +193,12 @@ export default function OtimizadorPage() {
   const [selectedCreatorId, setSelectedCreatorId] = useState<string>('');
   const [isLoadingCreators, setIsLoadingCreators] = useState<boolean>(false);
 
+  // Skill 4: Pautas V2 prontas para Embalagem SEO/GEO (Gravadas / Aprovadas)
+  const [readyPautas, setReadyPautas] = useState<any[]>([]);
+  const [selectedPautaId, setSelectedPautaId] = useState<string>('');
+  const [loadingReadyPautas, setLoadingReadyPautas] = useState<boolean>(false);
+  const [runningSkill4, setRunningSkill4] = useState<boolean>(false);
+
   // Entradas de Conteúdo (Substituindo o Descript)
   const [transcript, setTranscript] = useState<string>('');
   const [fileName, setFileName] = useState<string>('');
@@ -220,7 +226,7 @@ export default function OtimizadorPage() {
 
   // Opções de Processamento & Geração
   const [stripTimecodes, setStripTimecodes] = useState<boolean>(true);
-  const [selectedModel, setSelectedModel] = useState<string>('gemini-2.5-flash');
+  const [selectedModel, setSelectedModel] = useState<string>('gemini-flash-latest');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>('titles');
 
@@ -287,6 +293,7 @@ export default function OtimizadorPage() {
         }
 
         fetchCreators();
+        fetchReadyPautas();
       }
     }
     checkAuth();
@@ -320,6 +327,96 @@ export default function OtimizadorPage() {
       console.error('Erro ao carregar criadores:', err);
     } finally {
       setIsLoadingCreators(false);
+    }
+  };
+
+  // 3b. Buscar Pautas V2 prontas para Embalagem (Skill 4)
+  const fetchReadyPautas = async () => {
+    setLoadingReadyPautas(true);
+    try {
+      const res = await fetch('/api/admin/pautas-v2/ready-for-packaging', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setReadyPautas(data.items || []);
+      }
+    } catch (err) {
+      console.error('Erro ao carregar pautas V2:', err);
+    } finally {
+      setLoadingReadyPautas(false);
+    }
+  };
+
+  const handleSelectReadyPauta = (pautaId: string) => {
+    setSelectedPautaId(pautaId);
+    const found = readyPautas.find((p) => p.id === pautaId);
+    if (!found) return;
+    if (found.condomino_id) {
+      setSelectedCreatorId(found.condomino_id);
+    }
+    const pautaBrief = [
+      `TÍTULO DE TRABALHO: ${found.titulo}`,
+      `FORMATO: ${found.formato === 'short_12_month' ? 'YouTube Short (<60s)' : 'Vídeo Longo'}`,
+      found.sinopse ? `SINOPSE: ${found.sinopse}` : '',
+      found.gancho_inicial ? `GANCHO INICIAL: ${found.gancho_inicial}` : '',
+      found.roteiro_preview ? `\nROTEIRO GRAVADO:\n${found.roteiro_preview}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    setTranscript(pautaBrief);
+    setFileName(`Pauta V2 (${found.competencia}) — ${found.nome_comercial}`);
+    showToast(`📥 Pauta "${found.titulo.slice(0, 42)}..." importada com DNA de ${found.nome_comercial}!`);
+  };
+
+  const handleRunSkill4Packaging = async () => {
+    if (!selectedPautaId) {
+      showToast('Selecione uma pauta da esteira V2 primeiro.');
+      return;
+    }
+    setRunningSkill4(true);
+    try {
+      const extraLinks = [promoContent, referenceUrls].filter(Boolean).join('\n').trim();
+      const res = await fetch('/api/admin/agents/seo-packaging', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pautaId: selectedPautaId,
+          transcriptText: transcript.trim() || undefined,
+          extraLinksText: extraLinks || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Erro ao executar Skill 4.');
+
+      const out = data.output || {};
+      setOutputs({
+        titles: out.titles || '',
+        description: out.description || '',
+        tags: out.tags || '',
+        thumbnail_concept: out.thumbnail_concept || '',
+        shopping: out.shopping || '',
+        comment: out.comment || '',
+      });
+      if (out.thumbnail_overlay_text) {
+        setNanoTitle(String(out.thumbnail_overlay_text).toUpperCase());
+      }
+      if (out.thumbnail_concept) {
+        setNanoPrompt(String(out.thumbnail_concept).slice(0, 800));
+      }
+      const pTok = Number(data.promptTokens || 0);
+      const cTok = Number(data.completionTokens || 0);
+      setSessionTokens((prev) => ({
+        prompt: prev.prompt + pTok,
+        completion: prev.completion + cTok,
+        total: prev.total + pTok + cTok,
+      }));
+      setActiveTab('titles');
+      showToast(`⚡ Embalagem Completa gerada via Skill 4 (${data.model})!`);
+    } catch (err: any) {
+      showToast(`❌ ${err.message}`);
+    } finally {
+      setRunningSkill4(false);
     }
   };
 
@@ -1171,11 +1268,10 @@ ${processedText}`;
                 className={styles.formInput} 
                 style={{ padding: '6px 10px', fontSize: '0.85rem' }}
               >
-                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recomendado • Rápido & Preciso)</option>
-                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Ultra Rápido • Anti-Sobrecarga)</option>
-                <option value="gemini-2.5-pro">Gemini 2.5 Pro (Copywriting & Raciocínio Profundo)</option>
-                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (Copywriting & Raciocínio Profundo)</option>
-                <option value="gemini-flash-latest">Gemini Flash Latest</option>
+                <option value="gemini-flash-latest">Gemini Flash Latest (Recomendado • Rápido & Preciso)</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Ultra Rápido • Anti-Sobrecarga)</option>
+                <option value="gemini-pro-latest">Gemini Pro Latest (Copywriting & Raciocínio Profundo)</option>
+                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview (Avançado)</option>
               </select>
             </div>
           </div>
@@ -1185,6 +1281,54 @@ ${processedText}`;
             
             {/* Lado Esquerdo: HUB DE ENTRADAS (DNA, TXT, LINKS, THUMB PNG) */}
             <aside className="flex flex-col gap-4">
+
+              {/* 0. Integração Direta Pautas V2 -> Skill 4 (SEO/GEO Embalagem) */}
+              <div className={styles.glassCard} style={{ borderColor: 'rgba(226, 176, 66, 0.45)' }}>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider">
+                    📥 0. Importar Pauta V2 (Skill 4)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={fetchReadyPautas}
+                    disabled={loadingReadyPautas}
+                    className="text-[10px] text-gray-400 hover:text-[#E2B042] cursor-pointer"
+                  >
+                    {loadingReadyPautas ? '⏳' : '🔄 Atualizar'}
+                  </button>
+                </div>
+                <p className="text-[11px] text-gray-400 mb-2">
+                  Puxe um episódio gravado ou aprovado da Gestão de Pautas para gerar os 6 outputs + texto de capa em 1 clique.
+                </p>
+                <select
+                  value={selectedPautaId}
+                  onChange={(e) => handleSelectReadyPauta(e.target.value)}
+                  className={styles.formInput}
+                  style={{ width: '100%', marginBottom: '10px', fontSize: '0.8rem' }}
+                >
+                  <option value="">
+                    {readyPautas.length === 0
+                      ? 'Nenhuma pauta gravada/aprovada no momento...'
+                      : `Selecione uma pauta (${readyPautas.length} disponíveis)...`}
+                  </option>
+                  {readyPautas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.status === 'recorded' ? '🎬 GRAVADA' : '✅ APROVADA'}] {p.nome_comercial} •{' '}
+                      {p.formato === 'short_12_month' ? 'SHORT' : 'LONGO'} — {String(p.titulo).slice(0, 48)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!selectedPautaId || runningSkill4}
+                  onClick={handleRunSkill4Packaging}
+                  className="w-full py-2.5 px-3 rounded-lg text-xs font-bold bg-[#E2B042] hover:bg-[#D69E2E] text-[#111622] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {runningSkill4
+                    ? '🧠 Skill 4 gerando Embalagem SEO/GEO...'
+                    : '⚡ Gerar Embalagem Completa (Skill 4)'}
+                </button>
+              </div>
               
               {/* 1. Seleção do Criador / DNA Editorial */}
               <div className={styles.glassCard}>

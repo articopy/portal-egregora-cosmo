@@ -223,3 +223,68 @@ export const Skill3OutputSchema = z.object({
 
 export type Skill3Input = z.infer<typeof Skill3InputSchema>;
 export type Skill3Output = z.infer<typeof Skill3OutputSchema>;
+
+// ============================================================================
+// SKILL 4 — SEO/GEO & Embalagem YouTube (Uso Exclusivo Gestão / Otimizador)
+// ============================================================================
+export const Skill4SeoGeoOutputSchema = z.object({
+  titles: z.string().min(20),
+  description: z.string().min(40),
+  tags: z.string().min(20),
+  thumbnail_concept: z.string().min(20),
+  thumbnail_overlay_text: z.string().min(2).max(60).default("A CHAVE OCULTA"),
+  shopping: z.string().min(10),
+  comment: z.string().min(10),
+});
+
+export type Skill4SeoGeoOutput = z.infer<typeof Skill4SeoGeoOutputSchema>;
+
+// ============================================================================
+// SKILL 5 — Diretoria & Operação (Síntese Executiva para Sócios)
+// ============================================================================
+export const Skill5DiretoriaOutputSchema = z.object({
+  titulo: z.string().min(5).max(200),
+  resumo_executivo_markdown: z.string().min(60),
+  saude_geral: z.enum(["Saudável", "Atenção", "Crítico"]).default("Atenção"),
+  alertas_criticos: z
+    .array(
+      z.object({
+        area: z.string(),
+        severidade: z.enum(["alta", "media", "baixa"]),
+        descricao: z.string(),
+      })
+    )
+    .default([]),
+  plano_acao: z
+    .array(
+      z.object({
+        prioridade: z.enum(["Alta", "Média", "Baixa"]),
+        acao: z.string(),
+        tela_portal: z.string(),
+      })
+    )
+    .min(1)
+    .max(8),
+});
+
+export type Skill5DiretoriaOutput = z.infer<typeof Skill5DiretoriaOutputSchema>;
+
+// ============================================================================
+// SKILL 6 — Academia & Onboarding Personalizado (Mentor do Criador)
+// ============================================================================
+export const Skill6AcademiaOutputSchema = z.object({
+  mensagem_mentor: z.string().min(15),
+  recomendacoes: z
+    .array(
+      z.object({
+        aula_id: z.string().min(1),
+        aula_titulo: z.string().min(2),
+        modulo_titulo: z.string().default("Academia Cosmo"),
+        motivo_personalizado: z.string().min(10),
+        prioridade: z.enum(["Essencial", "Recomendada", "Complementar"]).default("Recomendada"),
+      })
+    )
+    .max(3),
+});
+
+export type Skill6AcademiaOutput = z.infer<typeof Skill6AcademiaOutputSchema>;

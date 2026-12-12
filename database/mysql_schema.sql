@@ -497,4 +497,57 @@ CREATE TABLE IF NOT EXISTS `pautas_v2` (
   CONSTRAINT `fk_pautas_v2_demanda` FOREIGN KEY (`demanda_edicao_id`) REFERENCES `demandas_edicao` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- -----------------------------------------------------------------------------
+-- 14. Fase 6.3 & 6.4 — YouTube Analytics OAuth 2.0 & Agentes Transversais
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `youtube_oauth_tokens` (
+  `id` VARCHAR(64) NOT NULL DEFAULT 'primary_channel',
+  `channel_id` VARCHAR(128) DEFAULT NULL,
+  `channel_title` VARCHAR(255) DEFAULT NULL,
+  `access_token_enc` TEXT NOT NULL,
+  `refresh_token_enc` TEXT NOT NULL,
+  `scope` TEXT DEFAULT NULL,
+  `expires_at` DATETIME(3) DEFAULT NULL,
+  `connected_by` VARCHAR(255) DEFAULT NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `youtube_video_analytics` (
+  `id` CHAR(36) NOT NULL,
+  `youtube_video_id` VARCHAR(64) NOT NULL,
+  `condomino_id` CHAR(36) DEFAULT NULL,
+  `estimated_minutes_watched` DOUBLE NOT NULL DEFAULT 0,
+  `average_view_duration_sec` DOUBLE NOT NULL DEFAULT 0,
+  `average_view_percentage` DOUBLE NOT NULL DEFAULT 0,
+  `retention_30s_pct` DOUBLE DEFAULT NULL,
+  `impression_ctr_pct` DOUBLE DEFAULT NULL,
+  `impressions` BIGINT NOT NULL DEFAULT 0,
+  `subscribers_gained` INT NOT NULL DEFAULT 0,
+  `returning_viewers_pct` DOUBLE DEFAULT NULL,
+  `period_days` INT NOT NULL DEFAULT 90,
+  `synced_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_yt_analytics_video` (`youtube_video_id`),
+  KEY `idx_yt_analytics_condomino` (`condomino_id`),
+  CONSTRAINT `fk_yt_analytics_condomino` FOREIGN KEY (`condomino_id`) REFERENCES `condominos` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `executive_briefings` (
+  `id` CHAR(36) NOT NULL,
+  `competencia` VARCHAR(7) NOT NULL,
+  `titulo` VARCHAR(255) NOT NULL,
+  `resumo_markdown` LONGTEXT NOT NULL,
+  `indicadores_json` JSON DEFAULT NULL,
+  `alertas_json` JSON DEFAULT NULL,
+  `acoes_json` JSON DEFAULT NULL,
+  `enviado_socios_em` DATETIME(3) DEFAULT NULL,
+  `agent_run_id` CHAR(36) DEFAULT NULL,
+  `created_by` VARCHAR(255) DEFAULT NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_exec_briefings_comp` (`competencia`, `created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

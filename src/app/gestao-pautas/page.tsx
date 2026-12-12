@@ -199,7 +199,7 @@ export default function GestaoPautasPage() {
   const router = useRouter();
   const [authorized, setAuthorized] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"ciclos" | "telemetria">("ciclos");
+  const [activeTab, setActiveTab] = useState<"ciclos" | "agentes" | "telemetria">("ciclos");
   const [viewMode, setViewMode] = useState<"calendario" | "kanban" | "lista">("calendario");
   const [competencia, setCompetencia] = useState<string>(getCurrentCompetencia());
 
@@ -256,6 +256,28 @@ export default function GestaoPautasPage() {
   const [runsSummary, setRunsSummary] = useState<any>(null);
   const [runsList, setRunsList] = useState<any[]>([]);
 
+  // Central de Agentes & OAuth (Bloco 6.3 + Skill 5)
+  const [ytOAuth, setYtOAuth] = useState<{
+    configured: boolean;
+    redirectUri: string;
+    connected: boolean;
+    channelId: string | null;
+    channelTitle: string | null;
+    connectedBy: string | null;
+    updatedAt: string | null;
+    syncedVideosCount: number;
+    lastAnalyticsSyncedAt: string | null;
+  } | null>(null);
+  const [syncingYtAnalytics, setSyncingYtAnalytics] = useState(false);
+  const [disconnectingYt, setDisconnectingYt] = useState(false);
+
+  const [execSnapshot, setExecSnapshot] = useState<any>(null);
+  const [execBriefings, setExecBriefings] = useState<any[]>([]);
+  const [selectedBriefingId, setSelectedBriefingId] = useState<string>("");
+  const [generatingBriefing, setGeneratingBriefing] = useState(false);
+  const [sendingBriefing, setSendingBriefing] = useState(false);
+  const [briefingTestEmail, setBriefingTestEmail] = useState("");
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 6000);
@@ -307,11 +329,138 @@ export default function GestaoPautasPage() {
     }
   }, []);
 
+  const loadAgentsHub = useCallback(async () => {
+    try {
+      const [oauthRes, briefRes] = await Promise.all([
+        fetch("/api/admin/youtube/oauth/status"),
+        fetch(`/api/admin/agents/diretoria-briefing?competencia=${encodeURIComponent(competencia)}`),
+      ]);
+      if (oauthRes.ok) {
+        const oauthData = await oauthRes.json();
+        setYtOAuth(oauthData);
+      }
+      if (briefRes.ok) {
+        const briefData = await briefRes.json();
+        setExecSnapshot(briefData.snapshot || null);
+        const list = briefData.briefings || [];
+        setExecBriefings(list);
+        if (list.length > 0) {
+          setSelectedBriefingId((prev) =>
+            prev && list.some((b: any) => b.id === prev) ? prev : list[0].id
+          );
+        }
+      }
+    } catch {
+      // silent
+    }
+  }, [competencia]);
+
   useEffect(() => {
     if (!authorized) return;
     loadCycles();
     loadTelemetry();
-  }, [authorized, loadCycles, loadTelemetry]);
+    loadAgentsHub();
+  }, [authorized, loadCycles, loadTelemetry, loadAgentsHub]);
+
+  // Lê query params de retorno do OAuth 2.0 (?tab=agentes&yt_oauth=connected|error)
+  useEffect(() => {
+    if (!authorized || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    const ytStatus = params.get("yt_oauth");
+    const ytErr = params.get("yt_oauth_error");
+    if (tabParam === "agentes" || ytStatus || ytErr) {
+      setActiveTab("agentes");
+      if (ytStatus === "connected") {
+        showToast("🔗 Canal YouTube conectado via OAuth 2.0 com sucesso! Agora você pode sincronizar as métricas privadas.");
+        loadAgentsHub();
+      } else if (ytErr) {
+        setErrorMsg(`YouTube OAuth: ${ytErr}`);
+      }
+      window.history.replaceState({}, "", "/gestao-pautas");
+    }
+  }, [authorized, loadAgentsHub]);
+
+  const handleSyncYoutubeAnalytics = async () => {
+    setSyncingYtAnalytics(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/admin/youtube/oauth/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ periodDays: 90 }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao sincronizar YouTube Analytics.");
+      showToast(
+        `📊 YouTube Analytics sincronizado (${data.periodDays}d): ${data.syncedVideos} vídeo(s) atualizados com retenção e watch time.`
+      );
+      await loadAgentsHub();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    } finally {
+      setSyncingYtAnalytics(false);
+    }
+  };
+
+  const handleDisconnectYoutube = async () => {
+    if (!confirm("Desconectar o token OAuth 2.0 do YouTube Analytics?")) return;
+    setDisconnectingYt(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/admin/youtube/oauth/status", { method: "DELETE" });
+      if (!res.ok) throw new Error("Falha ao desconectar.");
+      showToast("🔌 YouTube Analytics desconectado.");
+      await loadAgentsHub();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    } finally {
+      setDisconnectingYt(false);
+    }
+  };
+
+  const handleGenerateBriefing = async () => {
+    setGeneratingBriefing(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/admin/agents/diretoria-briefing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ competencia }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao gerar Briefing Executivo.");
+      showToast(`🧠 Briefing Executivo gerado com sucesso (${data.model})!`);
+      await loadAgentsHub();
+      if (data.id) setSelectedBriefingId(data.id);
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    } finally {
+      setGeneratingBriefing(false);
+    }
+  };
+
+  const handleSendBriefing = async (briefingId: string, isTest: boolean) => {
+    setSendingBriefing(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/admin/agents/diretoria-briefing/${briefingId}/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isTest ? { testEmail: briefingTestEmail || adminEmail } : {}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Falha ao enviar Briefing aos sócios.");
+      showToast(
+        `📧 Briefing enviado via SMTP para: ${(data.recipients || []).join(", ")}`
+      );
+      await loadAgentsHub();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    } finally {
+      setSendingBriefing(false);
+    }
+  };
 
   const monthRibbon = useMemo(() => buildMonthRibbon(getCurrentCompetencia()), []);
   const overviewByMonth = useMemo(() => {
@@ -688,6 +837,17 @@ export default function GestaoPautasPage() {
                 }`}
               >
                 📅 Calendário & Kanban
+              </button>
+              <button
+                onClick={() => {
+                  setActiveTab("agentes");
+                  loadAgentsHub();
+                }}
+                className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  activeTab === "agentes" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300"
+                }`}
+              >
+                🤖 Agentes & OAuth
               </button>
               <button
                 onClick={() => {
@@ -1548,6 +1708,444 @@ export default function GestaoPautasPage() {
               </div>
             </div>
           </>
+        ) : activeTab === "agentes" ? (
+          /* ABA CENTRAL DE AGENTES & YOUTUBE ANALYTICS OAUTH 2.0 */
+          <div className="space-y-6">
+            {/* BLOCO 1: YOUTUBE ANALYTICS OAUTH 2.0 (BLOCO 6.3) */}
+            <section className="bg-[#1A1D29] border border-gray-800 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-800 pb-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-[#E2B042]">
+                      📺 YouTube Analytics OAuth 2.0 (Métricas Privadas do Canal)
+                    </h2>
+                    {ytOAuth?.connected ? (
+                      <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-[#38A169]/20 text-[#38A169] border border-[#38A169]/40">
+                        🟢 Conectado: {ytOAuth.channelTitle || "Canal Cosmo Alma TV"}
+                      </span>
+                    ) : ytOAuth?.configured ? (
+                      <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40">
+                        🟡 Pronto para Conectar
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-slate-700/60 text-slate-300 border border-slate-600/50">
+                        ⚙️ Aguardando Credenciais OAuth no hPanel
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Alimenta a <strong>Skill 1 (Pesquisador de Métricas)</strong> e a aba{" "}
+                    <strong>Evolução Cósmica</strong> dos criadores com Watch Time real, Retenção aos 30s e Retenção Média (criptografado AES-256-GCM no MySQL).
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {!ytOAuth?.connected ? (
+                    <button
+                      disabled={!ytOAuth?.configured}
+                      onClick={() => {
+                        window.location.href = "/api/admin/youtube/oauth/start";
+                      }}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-[#E2B042] text-[#111622] hover:bg-[#D69E2E] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      🔗 Conectar Canal YouTube (OAuth 2.0)
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        disabled={syncingYtAnalytics}
+                        onClick={handleSyncYoutubeAnalytics}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-[#38A169] text-white hover:bg-emerald-600 cursor-pointer disabled:opacity-50"
+                      >
+                        {syncingYtAnalytics
+                          ? "⏳ Sincronizando Analytics..."
+                          : "🔄 Sincronizar Métricas Privadas (90d)"}
+                      </button>
+                      <button
+                        disabled={disconnectingYt}
+                        onClick={handleDisconnectYoutube}
+                        className="px-3 py-2 rounded-xl text-xs font-semibold bg-[#111622] border border-red-900/60 text-red-300 hover:bg-red-950/40 cursor-pointer disabled:opacity-50"
+                      >
+                        🔌 Desconectar
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5 space-y-1">
+                  <div className="text-[10px] uppercase text-gray-400 font-semibold">
+                    URI de Redirecionamento Autorizado (Google Cloud)
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="text-[11px] text-[#E2B042] break-all flex-1">
+                      {ytOAuth?.redirectUri || "https://portal.cosmoalmatv.com.br/api/admin/youtube/oauth/callback"}
+                    </code>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(
+                          ytOAuth?.redirectUri ||
+                            "https://portal.cosmoalmatv.com.br/api/admin/youtube/oauth/callback"
+                        );
+                        showToast("📋 URI de redirecionamento copiada!");
+                      }}
+                      className="px-2 py-1 rounded bg-[#1A1D29] border border-gray-700 text-[10px] text-gray-200 hover:border-[#E2B042] cursor-pointer shrink-0"
+                    >
+                      Copiar
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5 space-y-1">
+                  <div className="text-[10px] uppercase text-gray-400 font-semibold">
+                    Vídeos com Retenção Privada Sincronizada
+                  </div>
+                  <div className="text-lg font-bold text-white font-mono">
+                    {ytOAuth?.syncedVideosCount ?? 0} vídeos
+                  </div>
+                  <div className="text-[10px] text-gray-500">
+                    {ytOAuth?.lastAnalyticsSyncedAt
+                      ? `Último sync: ${new Date(ytOAuth.lastAnalyticsSyncedAt).toLocaleString("pt-BR")}`
+                      : "Nenhum sync executado ainda"}
+                  </div>
+                </div>
+
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5 space-y-1">
+                  <div className="text-[10px] uppercase text-gray-400 font-semibold">
+                    Variáveis de Ambiente Requeridas
+                  </div>
+                  <div className="text-[11px] font-mono text-gray-300">
+                    GOOGLE_OAUTH_CLIENT_ID
+                    <br />
+                    GOOGLE_OAUTH_CLIENT_SECRET
+                  </div>
+                  <div className="text-[10px] text-gray-500">
+                    Escopos: <span className="text-gray-300">yt-analytics.readonly</span> +{" "}
+                    <span className="text-gray-300">youtube.readonly</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* BLOCO 2: SKILL 5 — AGENTE DIRETORIA & BRIEFING EXECUTIVO DOS SÓCIOS */}
+            <section className="bg-[#1A1D29] border border-gray-800 rounded-2xl p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-800 pb-4">
+                <div>
+                  <h2 className="text-base font-bold text-[#E2B042]">
+                    🏛️ Skill 5 — Agente Diretoria & Briefing Executivo dos Sócios
+                  </h2>
+                  <p className="text-xs text-gray-400 mt-1">
+                    Consolida adimplência, ciclos de Pautas V2, esteira de edição, fluxo de caixa e custos de IA para{" "}
+                    <strong>{formatMonthLabel(competencia, true)}</strong> e dispara o relatório por e-mail aos sócios.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {execBriefings.length > 0 && (
+                    <select
+                      value={selectedBriefingId}
+                      onChange={(e) => setSelectedBriefingId(e.target.value)}
+                      className="bg-[#111622] border border-gray-700 text-gray-200 text-xs rounded-xl px-3 py-2"
+                    >
+                      {execBriefings.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.competencia} — {b.titulo.slice(0, 42)} ({new Date(b.created_at).toLocaleDateString("pt-BR")})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    disabled={generatingBriefing}
+                    onClick={handleGenerateBriefing}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-[#E2B042] text-[#111622] hover:bg-[#D69E2E] cursor-pointer disabled:opacity-50"
+                  >
+                    {generatingBriefing
+                      ? "🧠 Analisando KPIs com Gemini..."
+                      : `🧠 Gerar Briefing (${formatMonthLabel(competencia)})`}
+                  </button>
+                </div>
+              </div>
+
+              {/* KPIs Ao Vivo do Snapshot */}
+              {execSnapshot && (
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                    <div className="text-[10px] uppercase text-gray-400">Condôminos Ativos</div>
+                    <div className="text-xl font-bold text-[#38A169] mt-0.5">
+                      {execSnapshot.condominos?.ativos_adimplentes ?? 0}
+                      <span className="text-xs text-gray-500 font-normal">
+                        /{execSnapshot.condominos?.total ?? 0}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-amber-300 mt-0.5">
+                      {execSnapshot.condominos?.suspensos_inadimplencia ?? 0} inadimp. •{" "}
+                      {execSnapshot.condominos?.pendente_pagamento ?? 0} pend.
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                    <div className="text-[10px] uppercase text-gray-400">Pautas V2 ({competencia})</div>
+                    <div className="text-xl font-bold text-white mt-0.5">
+                      {execSnapshot.pautas_v2?.total_pautas ?? 0}
+                    </div>
+                    <div className="text-[10px] text-gray-400 mt-0.5">
+                      {execSnapshot.pautas_v2?.aprovadas ?? 0} aprov. •{" "}
+                      {execSnapshot.pautas_v2?.gravadas ?? 0} gravadas
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                    <div className="text-[10px] uppercase text-gray-400">Esteira de Edição</div>
+                    <div className="text-xl font-bold text-purple-300 mt-0.5">
+                      {(execSnapshot.edicao?.brutos_disponiveis ?? 0) +
+                        (execSnapshot.edicao?.em_edicao ?? 0) +
+                        (execSnapshot.edicao?.ajustes_revisao ?? 0)}
+                    </div>
+                    <div className="text-[10px] text-gray-400 mt-0.5">
+                      {execSnapshot.edicao?.pronto_publicacao ?? 0} prontos •{" "}
+                      {execSnapshot.edicao?.publicados_mes ?? 0} publicados
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                    <div className="text-[10px] uppercase text-gray-400">Saldo Caixa ({competencia})</div>
+                    <div
+                      className={`text-xl font-bold mt-0.5 ${
+                        (execSnapshot.financeiro_mes?.saldo_mes ?? 0) >= 0
+                          ? "text-[#38A169]"
+                          : "text-red-400"
+                      }`}
+                    >
+                      R${" "}
+                      {Number(execSnapshot.financeiro_mes?.saldo_mes ?? 0).toLocaleString("pt-BR", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </div>
+                    <div className="text-[10px] text-gray-400 mt-0.5">
+                      +R$ {Number(execSnapshot.financeiro_mes?.entradas_pagas ?? 0).toFixed(0)} / -R${" "}
+                      {Number(execSnapshot.financeiro_mes?.saidas_pagas ?? 0).toFixed(0)}
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111622] border border-[#E2B042]/30 rounded-xl p-3.5">
+                    <div className="text-[10px] uppercase text-[#E2B042]">Custos IA (30 dias)</div>
+                    <div className="text-xl font-bold text-[#E2B042] mt-0.5">
+                      $ {Number(execSnapshot.ia_custos_30d?.custo_usd ?? 0).toFixed(4)}
+                    </div>
+                    <div className="text-[10px] text-gray-400 mt-0.5">
+                      {execSnapshot.ia_custos_30d?.execucoes ?? 0} execuções de agentes
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Visualização do Briefing Selecionado */}
+              {(() => {
+                const activeBriefing =
+                  execBriefings.find((b) => b.id === selectedBriefingId) || execBriefings[0] || null;
+
+                if (!activeBriefing) {
+                  return (
+                    <div className="bg-[#111622] border border-dashed border-gray-700 rounded-xl p-8 text-center text-xs text-gray-400">
+                      Nenhum Briefing Executivo gerado ainda. Clique em{" "}
+                      <strong className="text-[#E2B042]">🧠 Gerar Briefing</strong> acima para consolidar os números reais do portal.
+                    </div>
+                  );
+                }
+
+                const saude = activeBriefing.indicadores?.saude_geral || "Atenção";
+                const saudeBadge =
+                  saude === "Saudável"
+                    ? "bg-[#38A169]/20 text-[#38A169] border-[#38A169]/40"
+                    : saude === "Crítico"
+                    ? "bg-[#E53E3E]/20 text-red-300 border-[#E53E3E]/40"
+                    : "bg-[#E2B042]/20 text-[#E2B042] border-[#E2B042]/40";
+
+                return (
+                  <div className="bg-[#111622] border border-gray-800 rounded-xl p-5 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 pb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-bold text-white">{activeBriefing.titulo}</h3>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${saudeBadge}`}>
+                            {saude}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-gray-400 mt-0.5">
+                          Gerado em {new Date(activeBriefing.created_at).toLocaleString("pt-BR")} por{" "}
+                          {activeBriefing.created_by || "sistema"}
+                          {activeBriefing.enviado_socios_em && (
+                            <span className="text-[#38A169] ml-2">
+                              • 📧 Enviado aos sócios em{" "}
+                              {new Date(activeBriefing.enviado_socios_em).toLocaleString("pt-BR")}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="email"
+                          value={briefingTestEmail}
+                          onChange={(e) => setBriefingTestEmail(e.target.value)}
+                          placeholder={adminEmail || "teste@email.com"}
+                          className="bg-[#1A1D29] border border-gray-700 text-white text-xs rounded-lg px-2.5 py-1.5 w-48"
+                        />
+                        <button
+                          disabled={sendingBriefing}
+                          onClick={() => handleSendBriefing(activeBriefing.id, true)}
+                          className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#1A1D29] border border-gray-700 text-gray-200 hover:border-[#E2B042] cursor-pointer disabled:opacity-50"
+                        >
+                          🧪 Enviar Teste
+                        </button>
+                        <button
+                          disabled={sendingBriefing}
+                          onClick={() => handleSendBriefing(activeBriefing.id, false)}
+                          className="px-3.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#38A169] text-white hover:bg-emerald-600 cursor-pointer disabled:opacity-50"
+                        >
+                          {sendingBriefing ? "⏳ Enviando..." : "📧 Disparar para Todos os Sócios"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="whitespace-pre-line text-xs text-gray-200 leading-relaxed bg-[#1A1D29]/70 border border-gray-800/80 rounded-xl p-4">
+                      {activeBriefing.resumo_markdown}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {/* Alertas */}
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-red-300">
+                          ⚠️ Alertas Prioritários ({(activeBriefing.alertas || []).length})
+                        </h4>
+                        {(activeBriefing.alertas || []).length === 0 ? (
+                          <div className="text-xs text-gray-500 italic">Nenhum alerta crítico identificado.</div>
+                        ) : (
+                          <div className="space-y-2">
+                            {(activeBriefing.alertas || []).map((a: any, idx: number) => (
+                              <div
+                                key={idx}
+                                className={`p-3 rounded-xl border text-xs ${
+                                  a.severidade === "alta"
+                                    ? "bg-[#E53E3E]/10 border-[#E53E3E]/40 text-red-200"
+                                    : a.severidade === "media"
+                                    ? "bg-[#E2B042]/10 border-[#E2B042]/40 text-amber-200"
+                                    : "bg-slate-800/50 border-gray-700 text-gray-300"
+                                }`}
+                              >
+                                <div className="text-[10px] font-bold uppercase mb-0.5">
+                                  {a.area} • Severidade {a.severidade}
+                                </div>
+                                <div>{a.descricao}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Plano de Ação */}
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-[#38A169]">
+                          ✅ Plano de Ação ({(activeBriefing.acoes || []).length})
+                        </h4>
+                        <div className="space-y-2">
+                          {(activeBriefing.acoes || []).map((ac: any, idx: number) => (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-xl bg-[#1A1D29] border border-gray-800 flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div>
+                                <span
+                                  className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded mr-2 ${
+                                    ac.prioridade === "Alta"
+                                      ? "bg-red-950/60 text-red-300"
+                                      : "bg-amber-950/60 text-[#E2B042]"
+                                  }`}
+                                >
+                                  {ac.prioridade}
+                                </span>
+                                <span className="text-gray-200">{ac.acao}</span>
+                              </div>
+                              {ac.tela_portal && (
+                                <button
+                                  onClick={() => router.push(ac.tela_portal)}
+                                  className="px-2.5 py-1 rounded-lg bg-[#111622] border border-gray-700 hover:border-[#E2B042] text-[10px] font-bold text-[#E2B042] shrink-0 cursor-pointer"
+                                >
+                                  Abrir ↗
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </section>
+
+            {/* BLOCO 3: MAPA DAS 6 SKILLS ATIVAS NO PORTAL */}
+            <section className="bg-[#1A1D29] border border-gray-800 rounded-2xl p-5">
+              <div className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-3">
+                🗺️ Ecossistema de Agentes IA Ativos (Cofre Obsidian → MySQL 8)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                  <div className="font-bold text-[#E2B042]">Skill 1 • Métricas & Anti-Duplicidade</div>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Sincroniza catálogo YouTube + Analytics OAuth e bloqueia repetições ≥75% via embeddings.
+                  </p>
+                </div>
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                  <div className="font-bold text-[#E2B042]">Skill 2 • Estrategista 4 Longos + 12 Shorts</div>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Planeja a grade mensal completa respeitando o DNA editorial de cada criador.
+                  </p>
+                </div>
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                  <div className="font-bold text-[#E2B042]">Skill 3 • Copiloto de Roteiro & Via Rápida</div>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Atua no Estúdio do Criador (`/creator/roteiros`) com Framework 3A e Teleprompter.
+                  </p>
+                </div>
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-purple-300">Skill 4 • SEO/GEO & Embalagem YouTube</div>
+                    <p className="text-[11px] text-gray-400 mt-1">
+                      Importa pautas gravadas direto no Otimizador e gera títulos, descrição GEO, tags e thumbnail (exclusivo gestão).
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => router.push("/otimizador-youtube")}
+                    className="self-start text-[11px] font-bold text-[#E2B042] hover:underline cursor-pointer"
+                  >
+                    Abrir Otimizador YouTube ↗
+                  </button>
+                </div>
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5">
+                  <div className="font-bold text-purple-300">Skill 5 • Diretoria & Sócios (Acima)</div>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Gera briefings executivos sob demanda cruzando financeiro, pautas e esteira de edição.
+                  </p>
+                </div>
+                <div className="bg-[#111622] border border-gray-800 rounded-xl p-3.5 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-purple-300">Skill 6 • Mentor da Academia Cosmo</div>
+                    <p className="text-[11px] text-gray-400 mt-1">
+                      Cruza Evolução Cósmica com aulas pendentes e recomenda até 3 aulas prioritárias ao criador.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => router.push("/treinamentos")}
+                    className="self-start text-[11px] font-bold text-[#E2B042] hover:underline cursor-pointer"
+                  >
+                    Abrir Academia Cosmo ↗
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
         ) : (
           /* ABA TELEMETRIA DE AGENTES */
           <div className="space-y-6">

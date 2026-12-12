@@ -200,6 +200,10 @@ export default function EgrégoraCMS() {
   const [performanceData, setPerformanceData] = useState<any>(null);
   const [loadingPerformance, setLoadingPerformance] = useState<boolean>(false);
 
+  // Skill 6: Recomendações Personalizadas da Academia Cosmo
+  const [academyRecs, setAcademyRecs] = useState<any>(null);
+  const [loadingAcademyRecs, setLoadingAcademyRecs] = useState<boolean>(false);
+
   const [pixQrCode, setPixQrCode] = useState<any>(null);
   const [loadingPixQr, setLoadingPixQr] = useState<boolean>(false);
 
@@ -248,8 +252,25 @@ export default function EgrégoraCMS() {
     }
   };
 
+  const fetchAcademyRecs = async (creatorId: string) => {
+    if (!creatorId) return;
+    setLoadingAcademyRecs(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/condominos/${creatorId}/academia-recomendacoes`);
+      if (res.ok) {
+        const data = await res.json();
+        setAcademyRecs(data);
+      }
+    } catch (err) {
+      console.error("Erro ao obter recomendações da Academia Cosmo:", err);
+    } finally {
+      setLoadingAcademyRecs(false);
+    }
+  };
+
   useEffect(() => {
     if (selectedCreatorId) {
+      setAcademyRecs(null);
       fetchPerformanceData(selectedCreatorId);
       const current = condominos.find(c => c.id === selectedCreatorId);
       if (current && (current.status_operacional === "ATIVO_PENDENTE_PAGAMENTO" || current.status_operacional === "SUSPENSO_INADIMPLENCIA")) {
@@ -257,6 +278,13 @@ export default function EgrégoraCMS() {
       }
     }
   }, [selectedCreatorId, condominos]);
+
+  useEffect(() => {
+    if (creatorSubTab === "cosmica" && selectedCreatorId && !academyRecs && !loadingAcademyRecs) {
+      fetchAcademyRecs(selectedCreatorId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creatorSubTab, selectedCreatorId]);
 
   const fetchYoutubeStats = async () => {
     try {
@@ -5276,6 +5304,109 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                               )}
                             </div>
 
+                            {/* Checklist de Evolução Cósmica (Métricas Reais OAuth / Catálogo) */}
+                            {performanceData.cosmicChecklist && (
+                              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-5">
+                                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-gray-800 pb-4">
+                                  <div>
+                                    <h4 className="text-sm font-semibold uppercase tracking-wider text-[#E2B042] font-[family-name:var(--font-josefin-sans)] flex items-center gap-2">
+                                      <span>✨</span> Checklist de Evolução Cósmica (Retenção & Watch Time)
+                                    </h4>
+                                    <p className="text-xs text-gray-400 mt-0.5">
+                                      {performanceData.cosmicChecklist.hasOAuthMetrics
+                                        ? "Diagnóstico automático com métricas privadas do YouTube Analytics (90 dias)."
+                                        : "Diagnóstico baseado no catálogo sincronizado (aguardando ativação do YouTube Analytics OAuth pela gestão)."}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                                      performanceData.cosmicChecklist.healthStatus === "Excelente"
+                                        ? "bg-[#38A169]/20 text-[#38A169] border-[#38A169]/40"
+                                        : performanceData.cosmicChecklist.healthStatus === "Atenção Crítica"
+                                        ? "bg-[#E53E3E]/20 text-red-300 border-[#E53E3E]/40"
+                                        : "bg-[#E2B042]/20 text-[#E2B042] border-[#E2B042]/40"
+                                    }`}
+                                  >
+                                    Saúde: {performanceData.cosmicChecklist.healthStatus}
+                                  </span>
+                                </div>
+
+                                {performanceData.cosmicChecklist.hasOAuthMetrics &&
+                                  performanceData.cosmicChecklist.summary && (
+                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                      <div className="bg-[#111622] border border-gray-800 rounded-xl p-3">
+                                        <div className="text-[10px] text-gray-400 uppercase font-semibold">Watch Time</div>
+                                        <div className="text-lg font-bold text-[#E2B042] font-mono">
+                                          {performanceData.cosmicChecklist.summary.totalWatchHours}h
+                                        </div>
+                                        <div className="text-[10px] text-gray-500">
+                                          {performanceData.cosmicChecklist.summary.analyzedVideos} vídeos analisados
+                                        </div>
+                                      </div>
+                                      <div className="bg-[#111622] border border-gray-800 rounded-xl p-3">
+                                        <div className="text-[10px] text-gray-400 uppercase font-semibold">Retenção Média</div>
+                                        <div className="text-lg font-bold text-white font-mono">
+                                          {performanceData.cosmicChecklist.summary.avgRetentionPct !== null
+                                            ? `${performanceData.cosmicChecklist.summary.avgRetentionPct}%`
+                                            : "—"}
+                                        </div>
+                                        <div className="text-[10px] text-gray-500">Meta ideal: ≥ 45%</div>
+                                      </div>
+                                      <div className="bg-[#111622] border border-gray-800 rounded-xl p-3">
+                                        <div className="text-[10px] text-gray-400 uppercase font-semibold">Retenção 30s</div>
+                                        <div className="text-lg font-bold text-purple-300 font-mono">
+                                          {performanceData.cosmicChecklist.summary.avgRetention30sPct !== null
+                                            ? `${performanceData.cosmicChecklist.summary.avgRetention30sPct}%`
+                                            : "—"}
+                                        </div>
+                                        <div className="text-[10px] text-gray-500">Meta gancho 3A: ≥ 60%</div>
+                                      </div>
+                                      <div className="bg-[#111622] border border-gray-800 rounded-xl p-3">
+                                        <div className="text-[10px] text-gray-400 uppercase font-semibold">Novos Inscritos</div>
+                                        <div className="text-lg font-bold text-[#38A169] font-mono">
+                                          +{performanceData.cosmicChecklist.summary.subscribersGained || 0}
+                                        </div>
+                                        <div className="text-[10px] text-gray-500">Convertidos pelos episódios</div>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                  {(performanceData.cosmicChecklist.checklist || []).map((item: any) => (
+                                    <div
+                                      key={item.id}
+                                      className={`p-4 rounded-xl border space-y-2 ${
+                                        item.severity === "ok"
+                                          ? "bg-[#111622] border-[#38A169]/40"
+                                          : item.severity === "critical"
+                                          ? "bg-[#111622] border-[#E53E3E]/40"
+                                          : "bg-[#111622] border-[#E2B042]/40"
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-white">{item.metric}</span>
+                                        <span
+                                          className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono ${
+                                            item.severity === "ok"
+                                              ? "bg-[#38A169]/20 text-[#38A169]"
+                                              : item.severity === "critical"
+                                              ? "bg-[#E53E3E]/20 text-red-300"
+                                              : "bg-[#E2B042]/20 text-[#E2B042]"
+                                          }`}
+                                        >
+                                          {item.valueLabel}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-gray-300 leading-relaxed">{item.diagnosis}</p>
+                                      <div className="text-[11px] text-[#E2B042] font-medium pt-1 border-t border-gray-800/80">
+                                        💡 {item.action}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                             {/* Insights de Roteiro & Conteúdo para Criadores */}
                             <div className="bg-white dark:bg-[#1A1D29] border border-slate-200 dark:border-gray-800 p-6 rounded-xl space-y-6 shadow-sm">
                               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200 dark:border-gray-800 pb-4">
@@ -5358,26 +5489,88 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                 )}
                               </div>
 
-                              {/* Banner Contextual de Treinamento na Academia */}
-                              <div className="bg-purple-50 dark:bg-gradient-to-r dark:from-purple-950/30 dark:via-[#1A1D29] dark:to-[#111622] border border-purple-300 dark:border-purple-500/30 p-5 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
-                                <div className="space-y-1">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-base">🎓</span>
-                                    <h5 className="text-xs font-bold uppercase tracking-wider text-purple-900 dark:text-purple-300">
-                                      Quer dominar na prática o Framework 3A e Técnicas de Roteiro?
-                                    </h5>
+                              {/* Skill 6: Mentor da Academia Cosmo — Próximas Aulas Recomendadas */}
+                              <div className="bg-purple-50 dark:bg-gradient-to-r dark:from-purple-950/30 dark:via-[#1A1D29] dark:to-[#111622] border border-purple-300 dark:border-purple-500/30 p-5 rounded-xl space-y-4 shadow-sm">
+                                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                  <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-base">🎓</span>
+                                      <h5 className="text-xs font-bold uppercase tracking-wider text-purple-900 dark:text-purple-300">
+                                        Mentor Academia Cosmo — Próximas Aulas Recomendadas (IA)
+                                      </h5>
+                                      {academyRecs && (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-600/20 text-purple-200 border border-purple-500/30">
+                                          {academyRecs.concluidasCount}/{academyRecs.totalAulas} concluídas
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs text-slate-600 dark:text-gray-300 leading-relaxed font-medium">
+                                      {loadingAcademyRecs
+                                        ? "Analisando seu progresso e performance para selecionar suas próximas aulas prioritárias..."
+                                        : academyRecs?.output?.mensagem_mentor ||
+                                          "Assista às aulas práticas e baixe os materiais de apoio na Academia Cosmo Alma TV."}
+                                    </p>
                                   </div>
-                                  <p className="text-xs text-slate-600 dark:text-gray-400 leading-relaxed font-medium">
-                                    Assista às aulas práticas e baixe os materiais de apoio na <strong className="text-purple-950 dark:text-white">Academia Cosmo Alma TV</strong>.
-                                  </p>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={loadingAcademyRecs || !selectedCreatorId}
+                                      onClick={() => fetchAcademyRecs(selectedCreatorId)}
+                                      className="px-3 py-2 bg-[#111622] hover:bg-[#1f2433] text-purple-200 border border-purple-500/40 font-semibold text-[11px] rounded-lg transition cursor-pointer disabled:opacity-50"
+                                    >
+                                      {loadingAcademyRecs ? "⏳..." : "🔄 Recalcular"}
+                                    </button>
+                                    <button
+                                      onClick={() => router.push('/treinamentos')}
+                                      className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-lg uppercase tracking-wider transition-all cursor-pointer shadow-md flex items-center gap-2"
+                                    >
+                                      <span>🎬 Abrir Academia</span>
+                                      <span>→</span>
+                                    </button>
+                                  </div>
                                 </div>
-                                <button
-                                  onClick={() => router.push('/treinamentos')}
-                                  className="px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-lg uppercase tracking-wider transition-all cursor-pointer shrink-0 shadow-md flex items-center gap-2"
-                                >
-                                  <span>🎬 Assistir Aulas na Academia</span>
-                                  <span>→</span>
-                                </button>
+
+                                {academyRecs?.output?.recomendacoes &&
+                                  academyRecs.output.recomendacoes.length > 0 && (
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                                      {academyRecs.output.recomendacoes.map((rec: any) => (
+                                        <div
+                                          key={rec.aula_id}
+                                          className="bg-white/90 dark:bg-[#111622]/90 border border-purple-200 dark:border-purple-500/30 rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
+                                        >
+                                          <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                              <span className="text-[10px] font-semibold text-purple-700 dark:text-purple-300 truncate">
+                                                {rec.modulo_titulo}
+                                              </span>
+                                              <span
+                                                className={`px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0 ${
+                                                  rec.prioridade === "Essencial"
+                                                    ? "bg-[#E2B042]/20 text-[#E2B042]"
+                                                    : "bg-purple-500/20 text-purple-300"
+                                                }`}
+                                              >
+                                                {rec.prioridade}
+                                              </span>
+                                            </div>
+                                            <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                                              {rec.aula_titulo}
+                                            </div>
+                                            <p className="text-[11px] text-slate-600 dark:text-gray-400 leading-relaxed">
+                                              {rec.motivo_personalizado}
+                                            </p>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => router.push('/treinamentos')}
+                                            className="self-start text-[11px] font-bold text-purple-700 dark:text-[#E2B042] hover:underline cursor-pointer"
+                                          >
+                                            ▶ Assistir esta aula →
+                                          </button>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                               </div>
 
                             </div>

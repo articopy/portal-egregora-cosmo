@@ -94,15 +94,16 @@ Inspirada nas logomarcas oficiais da **Cosmo Alma TV** (nebulosas, geometria sag
 | `/onboarding` (`[[...tab]]`) | Público c/ convite | Formulário de inscrição, Turnstile, geração de contrato e disparo Assinafy. |
 | `/admin` (`[[...tab]]`) | `admin` / `producao` | Gestão de condôminos, status, convites, configurações globais, cron YouTube, logs e DNA editorial. |
 | `/financeiro` (`[[...tab]]`) | `admin` | Caixa, categorias, saldo/sincronização Asaas, migração PJ e fechamento mensal 70/30. |
-| `/creator` (`[[...tab]]`) | `creator` / `admin` | Painel do criador: status, PIX, assiduidade, performance da playlist, extrato e **Laboratório de Roteiros IA** (`LaboratorioRoteiros.tsx`). |
+| `/creator` (`[[...tab]]`) | `creator` / `admin` | Painel do criador: status, PIX, assiduidade, **Evolução Cósmica + Mentor Academia Cosmo (Skill 6)**, extrato e **Estúdio de Pautas V2** (`EstudioPautasV2.tsx` — Kanban espelhado + Skill 3). |
+| `/gestao-pautas` | `admin` / `producao` | Gestão de Pautas V2 (Calendário Mensal 4×4, Kanban 4 colunas, Envio E-mail/WhatsApp), **Central de Agentes & YouTube OAuth 2.0 (Skill 5)** e Telemetria IA (`agent_runs`). |
 | `/treinamentos` | Autenticado | Academia Cosmo (LMS): módulos, aulas, anexos protegidos, progresso e comentários. |
 | `/gestao-editores/[[...tab]]` | `admin` / `producao` | Cadastro de editores, Kanban de demandas de edição e fechamento financeiro de editores. |
 | `/gestao-loja/[[...tab]]` | `admin` | Projeção financeira 12m e premissas da loja POD (WooCommerce + Dimona). |
-| `/otimizador-youtube` | `admin` | Otimizador SEO/GEO com Gemini + `cerebro_seo_geo.md` + Descript + Nano Banana Thumbnails 16:9. |
+| `/otimizador-youtube` | `admin` | Otimizador SEO/GEO com **Importação Pautas V2 (Skill 4)**, Gemini, `cerebro_seo_geo.md`, Descript e Nano Banana Thumbnails 16:9. |
 
 ---
 
-## 4. Engenharia de Dados — Schema MySQL 8 (21 Tabelas)
+## 4. Engenharia de Dados — Schema MySQL 8 (28 Tabelas)
 
 Definido em [`database/mysql_schema.sql`](./database/mysql_schema.sql) (`InnoDB`, `utf8mb4_unicode_ci`):
 
@@ -114,7 +115,9 @@ Definido em [`database/mysql_schema.sql`](./database/mysql_schema.sql) (`InnoDB`
 | **Financeiro & Caixa** | `transacoes_financeiras`, `categorias_financeiras` | Fluxo de caixa (Asaas + lançamentos manuais) e plano de categorias. |
 | **Academia (LMS)** | `treinamento_modulos`, `treinamento_aulas`, `treinamento_progresso`, `treinamento_comentarios` | Estrutura de cursos, anexos JSON, conclusão por criador e discussões aninhadas. |
 | **Pós-Produção (Editores)** | `editores`, `demandas_edicao`, `fechamentos_editores` | Editores parceiros, Kanban de vídeos vinculados ao Drive e fechamento mensal ligado a `transacoes_financeiras`. |
-| **IA Editorial (v1)** | `pautas_sugeridas`, `roteiros_criador` | Pitches semanais sugeridos por IA (`pendente`/`aceita`/`rejeitada`/`expirada`) e roteiros completos (4 blocos + teleprompter + spin-off). |
+| **IA Editorial (v1 Legado)** | `pautas_sugeridas`, `roteiros_criador` | Pitches semanais sugeridos na v1 e roteiros históricos preservados para leitura. |
+| **Orquestração de Agentes IA (v2)** | `youtube_videos_catalog`, `editorial_cycles`, `pautas_v2`, `agent_runs` | Catálogo YouTube com embeddings de anti-duplicidade, ciclos mensais 4+12, pautas/roteiros v2 integrados à edição e telemetria completa de tokens/custos. |
+| **YouTube Analytics OAuth & Diretoria** | `youtube_oauth_tokens`, `youtube_video_analytics`, `executive_briefings` | Tokens OAuth 2.0 cifrados (AES-256-GCM), métricas privadas de Watch Time/Retenção 30s/Retenção Média e histórico de briefings executivos da Skill 5. |
 | **Auditoria** | `system_logs` | Registro cronológico de eventos (`SISTEMA`, `ASAAS`, `YOUTUBE`, `CONTRATO`, etc.). |
 
 ---

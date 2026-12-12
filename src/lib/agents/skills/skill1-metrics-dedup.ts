@@ -155,12 +155,16 @@ export async function runSkill1MetricsDedup(params: {
     dbPerfilEditorial: condomino.perfil_editorial,
   });
 
-  // Context Budgeting: envia os 35 vídeos mais relevantes (recentes + mais vistos) para o LLM
+  // Context Budgeting: envia os 40 vídeos mais relevantes enriquecidos com métricas privadas OAuth (quando sincronizadas)
   const catalogRows = await query<any>(
-    `SELECT youtube_video_id, title, published_at, duration_seconds, is_short, views, likes, comments
-     FROM youtube_videos_catalog
-     WHERE condomino_id = ?
-     ORDER BY published_at DESC, views DESC
+    `SELECT y.youtube_video_id, y.title, y.published_at, y.duration_seconds, y.is_short,
+            y.views, y.likes, y.comments,
+            a.estimated_minutes_watched, a.average_view_percentage, a.retention_30s_pct,
+            a.impression_ctr_pct, a.subscribers_gained
+     FROM youtube_videos_catalog y
+     LEFT JOIN youtube_video_analytics a ON a.youtube_video_id = y.youtube_video_id
+     WHERE y.condomino_id = ?
+     ORDER BY y.published_at DESC, y.views DESC
      LIMIT 40`,
     [params.condominoId]
   );
@@ -199,10 +203,17 @@ export async function runSkill1MetricsDedup(params: {
   const compactCatalogText =
     catalogRows.length > 0
       ? catalogRows
-          .map(
-            (v) =>
-              `- [${v.youtube_video_id}] (${toBool(v.is_short) ? "SHORT" : "LONGO"} | ${v.duration_seconds}s | ${v.views} views | ${v.likes} likes) ${v.title}`
-          )
+          .map((v) => {
+            const extraMetrics = [
+              v.estimated_minutes_watched ? `${(Number(v.estimated_minutes_watched) / 60).toFixed(1)}h watch` : null,
+              v.average_view_percentage ? `ret ${Number(v.average_view_percentage).toFixed(0)}%` : null,
+              v.retention_30s_pct ? `ret30s ${Number(v.retention_30s_pct).toFixed(0)}%` : null,
+              v.impression_ctr_pct ? `CTR ${Number(v.impression_ctr_pct).toFixed(1)}%` : null,
+            ]
+              .filter(Boolean)
+              .join(" | ");
+            return `- [${v.youtube_video_id}] (${toBool(v.is_short) ? "SHORT" : "LONGO"} | ${v.duration_seconds}s | ${v.views} views | ${v.likes} likes${extraMetrics ? ` | ${extraMetrics}` : ""}) ${v.title}`;
+          })
           .join("\n")
       : "(Nenhum vídeo sincronizado ainda no catálogo deste criador — use os pilares do DNA e marque referenced_youtube_video_id como 'CATALOGO_PENDENTE' apenas se não houver vídeos.)";
 
