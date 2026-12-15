@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { execute, newId, parseJson, query, queryOne, toBool, toMysqlDatetime } from "@/lib/db";
 import { generateContractDocxBuffer } from "@/lib/services/contract";
-import { createAssinafyDocument } from "@/lib/services/assinafy";
+import {
+  computeContractValidity,
+  createAssinafyDocument,
+  listAssinafyDocumentsCached,
+} from "@/lib/services/assinafy";
 import {
   createContractDownloadToken,
   getAuthenticatedUser,
@@ -136,17 +140,26 @@ export async function GET(request: Request) {
     const semanaCodigo = `${today.getFullYear()}-W${String(weekNum).padStart(2, "0")}`;
     const publishedAfterStr = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    const rows = isAdmin
-      ? await query<any>(`SELECT * FROM condominos ORDER BY data_onboarding DESC`)
-      : await query<any>(
-          `SELECT * FROM condominos WHERE LOWER(email) = LOWER(?) ORDER BY data_onboarding DESC`,
-          [user.email]
-        );
+    const [rows, assinafyDocs] = await Promise.all([
+      isAdmin
+        ? query<any>(`SELECT * FROM condominos ORDER BY data_onboarding DESC`)
+        : query<any>(
+            `SELECT * FROM condominos WHERE LOWER(email) = LOWER(?) ORDER BY data_onboarding DESC`,
+            [user.email]
+          ),
+      listAssinafyDocumentsCached().catch(() => []),
+    ]);
 
     const normalized = rows.map(normalizeCondomino);
     const synced = await Promise.all(normalized.map(syncCondominoPayment));
     const enriched = await Promise.all(
-      synced.map((c) => enrichCondominoWithDeliveries(c, semanaCodigo, publishedAfterStr))
+      synced.map(async (c) => {
+        const withDeliveries = await enrichCondominoWithDeliveries(c, semanaCodigo, publishedAfterStr);
+        return {
+          ...withDeliveries,
+          contrato_vigencia: computeContractValidity(c, assinafyDocs, 6),
+        };
+      })
     );
 
     return NextResponse.json(enriched);

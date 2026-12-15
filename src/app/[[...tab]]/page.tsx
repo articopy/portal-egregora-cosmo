@@ -24,6 +24,17 @@ interface Condomino {
   data_onboarding: string;
   videos_entregues_esta_semana: number;
   receita_adsense_gerada: number;
+  contrato_vigencia?: {
+    assinafy_doc_id: string | null;
+    assinafy_doc_name: string | null;
+    assinafy_status: string;
+    fonte: "assinafy" | "onboarding";
+    assinado_em: string | null;
+    vence_em: string | null;
+    dias_restantes: number | null;
+    prazo_meses: number;
+    situacao: "expirado" | "expirando" | "vigente" | "pendente_assinatura" | "sem_data";
+  } | null;
 }
 
 interface LogEntry {
@@ -695,7 +706,8 @@ export default function EgrégoraCMS() {
           chave_pix: c.chave_pix || "",
           data_onboarding: c.data_onboarding,
           videos_entregues_esta_semana: typeof c.videos_entregues_esta_semana === "number" ? c.videos_entregues_esta_semana : (c.status === "ATIVO_ADIMPLENTE" ? 2 : 0),
-          receita_adsense_gerada: 0
+          receita_adsense_gerada: 0,
+          contrato_vigencia: c.contrato_vigencia || null,
         }));
         setCondominos(mapped);
         if (mapped.length > 0 && !selectedCreatorId) {
@@ -3016,14 +3028,42 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
             </div>
 
             {/* Creator List (Full-Width Clean Table in Operação & Financeiro) */}
-            <div className="bg-surface-card border border-outline-variant p-6 rounded-xl space-y-4">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-lg font-bold tracking-wider text-slate-900 dark:text-white font-[family-name:var(--font-josefin-sans)]">
-                    Condôminos Registrados
-                  </h3>
+            {(() => {
+              const expiradosCount = condominos.filter((c) => c.contrato_vigencia?.situacao === "expirado").length;
+              const expirandoCount = condominos.filter((c) => c.contrato_vigencia?.situacao === "expirando").length;
+              const fmtShortDate = (iso?: string | null) => {
+                if (!iso) return "—";
+                const d = new Date(iso);
+                if (Number.isNaN(d.getTime())) return "—";
+                return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+              };
+
+              return (
+              <div className="bg-surface-card border border-outline-variant p-6 rounded-xl space-y-4">
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="font-display text-lg font-semibold text-on-surface">
+                      Condôminos Registrados
+                    </h3>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-xs font-medium tabular-nums">
+                      {condominos.length} canais
+                    </span>
+                    {expiradosCount > 0 && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container text-xs font-semibold tabular-nums">
+                        <span className="w-1.5 h-1.5 rounded-full bg-error" />
+                        {expiradosCount} contrato{expiradosCount > 1 ? "s" : ""} vencido{expiradosCount > 1 ? "s" : ""}
+                      </span>
+                    )}
+                    {expirandoCount > 0 && (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-xs font-semibold tabular-nums">
+                        <span className="w-1.5 h-1.5 rounded-full bg-warning" />
+                        {expirandoCount} vence{expirandoCount > 1 ? "m" : ""} em até 30 dias
+                      </span>
+                    )}
+                  </div>
                   <button
                     onClick={resetDB}
-                    className="text-[10px] uppercase tracking-wider text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 font-bold px-2 py-1 bg-red-50 hover:bg-red-100 dark:bg-transparent rounded border border-red-200 dark:border-transparent transition-all cursor-pointer"
+                    className="text-[10px] uppercase tracking-wider text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 font-bold px-2.5 py-1 bg-red-50 hover:bg-red-100 dark:bg-transparent rounded-lg border border-red-200 dark:border-red-900/40 transition-all cursor-pointer"
                   >
                     Reiniciar Banco
                   </button>
@@ -3032,15 +3072,16 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
-                      <tr className="border-b border-gray-200 dark:border-gray-800 text-slate-700 dark:text-gray-400 uppercase tracking-wider text-[11px] font-bold">
-                        <th className="pb-3 font-bold">Nome Canal / Comercial</th>
-                        <th className="pb-3 font-bold">Status Operacional</th>
-                        <th className="pb-3 font-bold text-center">Vídeos/Semana</th>
-                        <th className="pb-3 font-bold text-right">AdSense Bruto</th>
-                        <th className="pb-3 font-bold text-center">Ações Simulação</th>
+                      <tr className="border-b border-outline-variant text-on-surface-variant uppercase tracking-wider text-[11px] font-semibold">
+                        <th className="pb-3 pr-3 font-semibold">Nome Canal / Comercial</th>
+                        <th className="pb-3 px-2 font-semibold">Status Operacional</th>
+                        <th className="pb-3 px-2 font-semibold">Vigência Contrato (6m)</th>
+                        <th className="pb-3 px-2 font-semibold text-center">Vídeos/Sem.</th>
+                        <th className="pb-3 px-2 font-semibold text-right">AdSense Bruto</th>
+                        <th className="pb-3 pl-2 font-semibold text-center">Ações</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
+                    <tbody className="divide-y divide-outline-variant">
                       {condominos.map(c => {
                         const statusColors = {
                           AGUARDANDO_ASSINATURA: "border-slate-300 text-slate-700 bg-slate-100 dark:border-gray-500 dark:text-gray-400 dark:bg-gray-900/40",
@@ -3050,26 +3091,73 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                           BLOQUEADO_ASSIDUIDADE: "border-orange-400 text-orange-900 bg-orange-50 dark:border-orange-500 dark:text-orange-400 dark:bg-orange-950/20"
                         };
 
+                        const vig = c.contrato_vigencia;
+                        const dias = vig?.dias_restantes;
+                        let vigBadgeClass = "bg-surface-container text-on-surface-variant";
+                        let vigDotClass = "bg-outline";
+                        let vigLabel = "Sem data";
+
+                        if (vig?.situacao === "pendente_assinatura") {
+                          vigBadgeClass = "bg-surface-container text-on-surface-variant";
+                          vigDotClass = "bg-outline";
+                          vigLabel = "Aguardando assinatura";
+                        } else if (vig?.situacao === "expirado" && typeof dias === "number") {
+                          vigBadgeClass = "bg-error-container text-on-error-container";
+                          vigDotClass = "bg-error";
+                          vigLabel = dias === 0 ? "Vence hoje" : `Vencido há ${Math.abs(dias)}d`;
+                        } else if (vig?.situacao === "expirando" && typeof dias === "number") {
+                          vigBadgeClass = "bg-warning-container text-on-warning-container";
+                          vigDotClass = "bg-warning";
+                          vigLabel = `Faltam ${dias} ${dias === 1 ? "dia" : "dias"}`;
+                        } else if (vig?.situacao === "vigente" && typeof dias === "number") {
+                          vigBadgeClass = "bg-success-container text-on-success-container";
+                          vigDotClass = "bg-success";
+                          vigLabel = `Faltam ${dias} dias`;
+                        }
+
                         return (
-                          <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors">
-                            <td className="py-3.5">
-                              <span className="font-bold text-slate-900 dark:text-white block">{c.nome_comercial}</span>
-                              <span className="text-[10px] text-slate-500 dark:text-gray-400">{c.email}</span>
+                          <tr key={c.id} className="hover:bg-surface-low/60 transition-colors">
+                            <td className="py-3.5 pr-3">
+                              <span className="font-semibold text-on-surface block">{c.nome_comercial}</span>
+                              <span className="text-[11px] text-on-surface-variant">{c.email}</span>
                             </td>
-                            <td className="py-3.5">
-                              <span className={`px-2 py-0.5 border rounded text-[9px] font-bold uppercase ${statusColors[c.status_operacional]}`}>
+                            <td className="py-3.5 px-2">
+                              <span className={`px-2 py-0.5 border rounded-full text-[10px] font-semibold uppercase whitespace-nowrap ${statusColors[c.status_operacional]}`}>
                                 {c.status_operacional.replace(/_/g, " ")}
                               </span>
                             </td>
-                            <td className="py-3.5 text-center font-mono">
-                              <span className={`font-bold ${c.videos_entregues_esta_semana >= 1 ? "text-emerald-700 dark:text-green-400" : "text-rose-700 dark:text-red-400"}`}>
+                            <td className="py-3.5 px-2">
+                              <div className="flex flex-col gap-1 items-start">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums whitespace-nowrap ${vigBadgeClass}`}
+                                  title={
+                                    vig?.assinafy_doc_name
+                                      ? `Assinafy: ${vig.assinafy_doc_name} (${vig.assinafy_status})`
+                                      : "Baseado na data de onboarding"
+                                  }
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${vigDotClass}`} />
+                                  {vigLabel}
+                                </span>
+                                {vig?.vence_em && (
+                                  <span className="font-mono text-[10px] text-on-surface-variant tabular-nums whitespace-nowrap">
+                                    Vence {fmtShortDate(vig.vence_em)}
+                                    {vig.fonte === "assinafy" && (
+                                      <span className="ml-1 text-success font-sans font-semibold">• Assinafy ✓</span>
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-2 text-center font-mono tabular-nums">
+                              <span className={`font-bold ${c.videos_entregues_esta_semana >= 1 ? "text-success" : "text-error"}`}>
                                 {c.videos_entregues_esta_semana} / 3
                               </span>
                             </td>
-                            <td className="py-3.5 text-right font-bold font-mono text-slate-800 dark:text-gray-300">
+                            <td className="py-3.5 px-2 text-right font-semibold font-mono tabular-nums text-on-surface">
                               R$ {c.receita_adsense_gerada.toFixed(2)}
                             </td>
-                            <td className="py-3.5 text-center">
+                            <td className="py-3.5 pl-2 text-center">
                               <div className="flex gap-1 justify-center">
                                 <button
                                   onClick={() => triggerAsaasWebhook(c.id, "PAYMENT_RECEIVED")}
@@ -3111,6 +3199,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   </table>
                 </div>
               </div>
+              );
+            })()}
               </div>
             )}
 

@@ -170,3 +170,186 @@ export async function createAssinafyDocument(
     sign_url: signUrl,
   };
 }
+
+export interface AssinafyDocSummary {
+  id: string;
+  name: string;
+  status: string;
+  created_at: string | null;
+  updated_at: string | null;
+  signer_emails: string[];
+}
+
+export interface ContractValidityInfo {
+  assinafy_doc_id: string | null;
+  assinafy_doc_name: string | null;
+  assinafy_status: string;
+  fonte: "assinafy" | "onboarding";
+  assinado_em: string | null;
+  vence_em: string | null;
+  dias_restantes: number | null;
+  prazo_meses: number;
+  situacao: "expirado" | "expirando" | "vigente" | "pendente_assinatura" | "sem_data";
+}
+
+let cachedAssinafyDocs: { fetchedAt: number; docs: AssinafyDocSummary[] } | null = null;
+const ASSINAFY_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos
+
+/**
+ * Lista os documentos da conta Assinafy com cache em memória (10 min)
+ * para enriquecer o painel de Condôminos sem sobrecarregar a API externa.
+ */
+export async function listAssinafyDocumentsCached(): Promise<AssinafyDocSummary[]> {
+  const apiKey = (process.env.ASSINAFY_API_KEY || "").trim();
+  const accountId = (process.env.ASSINAFY_ACCOUNT_ID || "").trim();
+  const baseUrl = (process.env.ASSINAFY_API_URL || "https://api.assinafy.com.br/v1").trim();
+
+  if (!apiKey || !accountId) return [];
+
+  const now = Date.now();
+  if (cachedAssinafyDocs && now - cachedAssinafyDocs.fetchedAt < ASSINAFY_CACHE_TTL_MS) {
+    return cachedAssinafyDocs.docs;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`${baseUrl}/accounts/${accountId}/documents?per-page=100`, {
+      method: "GET",
+      headers: { "X-Api-Key": apiKey },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (!res.ok) {
+      return cachedAssinafyDocs?.docs || [];
+    }
+
+    const payload = await res.json().catch(() => ({}));
+    const rawList: any[] = Array.isArray(payload?.data) ? payload.data : [];
+
+    const docs: AssinafyDocSummary[] = rawList.map((d) => {
+      const signers: any[] = d.assignment?.signers || d.signers || [];
+      return {
+        id: String(d.id || ""),
+        name: String(d.name || ""),
+        status: String(d.status || ""),
+        created_at: d.created_at || null,
+        updated_at: d.updated_at || null,
+        signer_emails: signers
+          .map((s) => String(s?.email || "").trim().toLowerCase())
+          .filter(Boolean),
+      };
+    });
+
+    cachedAssinafyDocs = { fetchedAt: now, docs };
+    return docs;
+  } catch (err) {
+    console.warn("[Assinafy Cache] Falha ao consultar documentos (usando fallback):", (err as Error).message);
+    return cachedAssinafyDocs?.docs || [];
+  }
+}
+
+/**
+ * Calcula vigência contratual de 6 meses (Cláusula 13ª do Contrato V3)
+ * cruzando o documento certificado no Assinafy (por ID ou e-mail) com fallback em `data_onboarding`.
+ */
+export function computeContractValidity(
+  condomino: {
+    email?: string | null;
+    status?: string | null;
+    data_onboarding?: string | Date | null;
+    zapsign_doc_id?: string | null;
+  },
+  assinafyDocs: AssinafyDocSummary[],
+  prazoMeses = 6
+): ContractValidityInfo {
+  const docId = (condomino.zapsign_doc_id || "").trim();
+  const emailLower = (condomino.email || "").trim().toLowerCase();
+
+  let matchedDoc: AssinafyDocSummary | undefined;
+  if (docId) {
+    matchedDoc = assinafyDocs.find((d) => d.id === docId);
+  }
+  if (!matchedDoc && emailLower) {
+    // Escolhe o contrato de criador mais recente cujo signatário tem o mesmo e-mail
+    // (ignorando contratos de edição de vídeo quando houver contrato de condômino)
+    const emailMatches = assinafyDocs
+      .filter((d) => d.signer_emails.includes(emailLower) && !d.name.toLowerCase().includes("edicao"))
+      .sort((a, b) => new Date(b.updated_at || b.created_at || 0).getTime() - new Date(a.updated_at || a.created_at || 0).getTime());
+    matchedDoc = emailMatches[0];
+  }
+
+  const assinafyStatus = matchedDoc?.status || (condomino.status === "AGUARDANDO_ASSINATURA" ? "pending_signature" : "desconhecido");
+
+  if (condomino.status === "AGUARDANDO_ASSINATURA" || assinafyStatus === "pending_signature" || assinafyStatus === "draft") {
+    return {
+      assinafy_doc_id: matchedDoc?.id || docId || null,
+      assinafy_doc_name: matchedDoc?.name || null,
+      assinafy_status: assinafyStatus,
+      fonte: matchedDoc ? "assinafy" : "onboarding",
+      assinado_em: null,
+      vence_em: null,
+      dias_restantes: null,
+      prazo_meses: prazoMeses,
+      situacao: "pendente_assinatura",
+    };
+  }
+
+  const baseDateRaw =
+    (matchedDoc && matchedDoc.status === "certificated" ? matchedDoc.updated_at || matchedDoc.created_at : null) ||
+    condomino.data_onboarding ||
+    null;
+
+  if (!baseDateRaw) {
+    return {
+      assinafy_doc_id: matchedDoc?.id || docId || null,
+      assinafy_doc_name: matchedDoc?.name || null,
+      assinafy_status: assinafyStatus,
+      fonte: matchedDoc ? "assinafy" : "onboarding",
+      assinado_em: null,
+      vence_em: null,
+      dias_restantes: null,
+      prazo_meses: prazoMeses,
+      situacao: "sem_data",
+    };
+  }
+
+  const signedDate = new Date(baseDateRaw);
+  if (Number.isNaN(signedDate.getTime())) {
+    return {
+      assinafy_doc_id: matchedDoc?.id || docId || null,
+      assinafy_doc_name: matchedDoc?.name || null,
+      assinafy_status: assinafyStatus,
+      fonte: matchedDoc ? "assinafy" : "onboarding",
+      assinado_em: null,
+      vence_em: null,
+      dias_restantes: null,
+      prazo_meses: prazoMeses,
+      situacao: "sem_data",
+    };
+  }
+
+  const expiresDate = new Date(signedDate.getTime());
+  expiresDate.setMonth(expiresDate.getMonth() + prazoMeses);
+
+  // Comparação em dias inteiros (meia-noite UTC para evitar oscilação de fuso)
+  const nowUtcDay = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+  const expUtcDay = Date.UTC(expiresDate.getUTCFullYear(), expiresDate.getUTCMonth(), expiresDate.getUTCDate());
+  const diasRestantes = Math.round((expUtcDay - nowUtcDay) / 86_400_000);
+
+  const situacao: ContractValidityInfo["situacao"] =
+    diasRestantes <= 0 ? "expirado" : diasRestantes <= 30 ? "expirando" : "vigente";
+
+  return {
+    assinafy_doc_id: matchedDoc?.id || docId || null,
+    assinafy_doc_name: matchedDoc?.name || null,
+    assinafy_status: matchedDoc?.status || "certificated",
+    fonte: matchedDoc ? "assinafy" : "onboarding",
+    assinado_em: signedDate.toISOString(),
+    vence_em: expiresDate.toISOString(),
+    dias_restantes: diasRestantes,
+    prazo_meses: prazoMeses,
+    situacao,
+  };
+}
