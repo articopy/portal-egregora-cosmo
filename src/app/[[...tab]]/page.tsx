@@ -96,6 +96,9 @@ export default function EgrégoraCMS() {
   };
   // Sub-aplicações da Área do Criador: /creator/gerais, /creator/cosmica, /creator/roteiros
   const [creatorSubTab, setCreatorSubTabState] = useState<"gerais" | "cosmica" | "roteiros" | "onboarding">("gerais");
+  // Abas de Progressive Disclosure (Design System Stitch) no Dashboard e no Financeiro
+  const [adminViewTab, setAdminViewTab] = useState<"operacao" | "sistema">("operacao");
+  const [financeiroViewTab, setFinanceiroViewTab] = useState<"conciliacao" | "dre" | "lancamento">("conciliacao");
   const setCreatorSubTab = (sub: "gerais" | "cosmica" | "roteiros" | "onboarding") => {
     setCreatorSubTabState(sub);
     routerNav.push(`/creator/${sub}`);
@@ -1880,7 +1883,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
   const chartData = getChartPoints();
 
   return (
-    <div className={`min-h-screen bg-[#111622] nebula-gradient flex font-sans ${currentUser ? 'flex-col md:flex-row' : 'flex-col'}`}>
+    <div className={`min-h-screen bg-surface text-on-surface flex font-sans ${currentUser ? 'flex-col md:flex-row' : 'flex-col'}`}>
       {/* Conditionally render: sidebar for logged-in, or top header for guest */}
       {!currentUser ? (
         <header className="border-b border-[#E2B042]/20 py-4 px-6 md:px-12 flex flex-col md:flex-row justify-between items-center bg-[#1A1D29]/75 backdrop-blur-md sticky top-0 z-50 w-full print:hidden">
@@ -1921,6 +1924,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
           activeKey={activeTab as PortalNavKey}
           userRole={userRole === "admin" ? "admin" : "creator"}
           userEmail={currentUser?.email}
+          pendingFinanceCount={transacoes.filter((t) => t.status === "PENDENTE_APROVACAO").length}
           onLogout={handleLogout}
           onNavigate={(key) => {
             if (key === "onboarding") {
@@ -1958,8 +1962,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
       )}
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col ${currentUser ? 'md:h-screen md:overflow-y-auto' : ''}`}>
-        <main className="flex-1 p-6 md:p-12 max-w-7xl mx-auto w-full">
+      <div className={`flex-1 min-w-0 flex flex-col bg-surface ${currentUser ? 'md:h-screen md:overflow-y-auto' : ''}`}>
+        <main className="flex-1 p-5 sm:p-6 lg:p-8 max-w-[1240px] mx-auto w-full">
         
         {/* Tab 1: Onboarding Form & Restricted Portal Access */}
         {mounted && (activeTab === "onboarding" || !currentUser) && (() => {
@@ -2199,27 +2203,43 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   <p className="text-xs text-slate-600 dark:text-gray-400 mt-1 font-medium">Preencha seus dados para geração e assinatura do Contrato V3</p>
                 </div>
 
-                <div className="bg-[#1A1D29]/60 border border-purple-900/30 p-5 rounded-xl text-xs text-gray-300 leading-relaxed mb-6">
-                  <h3 className="text-[#E2B042] font-semibold text-sm mb-2 flex items-center gap-1.5">
-                    ✨ Bem-vindo ao portal da Egrégora Cosmo Alma TV!
-                  </h3>
-                  <p className="mb-3">
+                <div className="bg-surface-low/60 dark:bg-surface-card border border-outline-variant p-5 rounded-xl text-sm text-on-surface-variant leading-relaxed mb-6 space-y-3.5">
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">auto_awesome</span>
+                    <h3 className="font-display font-semibold text-base text-on-surface">
+                      Bem-vindo ao portal da Egrégora Cosmo Alma TV!
+                    </h3>
+                  </div>
+                  <p className="text-xs sm:text-sm text-on-surface-variant">
                     Estamos felizes em ter você como parceiro do nosso condomínio audiovisual. O processo de onboarding é simples, rápido e composto por 3 etapas principais:
                   </p>
-                  <ul className="space-y-2 list-none pl-0">
-                    <li className="flex items-start gap-2">
-                      <span className="text-[#E2B042] font-bold">1. Cadastro:</span>
-                      <span>Preencha o formulário abaixo com as informações do seu canal e dados para faturamento.</span>
+                  <ol className="space-y-2.5 list-none pl-0 text-xs sm:text-sm">
+                    <li className="flex items-start gap-3">
+                      <span className="w-5 h-5 rounded-full bg-cta text-on-cta text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        1
+                      </span>
+                      <p className="text-on-surface-variant">
+                        <strong className="text-on-surface font-semibold">Cadastro:</strong> Preencha o formulário abaixo com as informações do seu canal e dados para faturamento.
+                      </p>
                     </li>
-                    <li className="flex items-start gap-2">
-                      <span className="text-[#E2B042] font-bold">2. Assinatura:</span>
-                      <span>Assine o contrato de parceria digitalmente pelo **Assinafy** (o link será gerado imediatamente após o cadastro).</span>
+                    <li className="flex items-start gap-3">
+                      <span className="w-5 h-5 rounded-full bg-cta text-on-cta text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        2
+                      </span>
+                      <p className="text-on-surface-variant">
+                        <strong className="text-on-surface font-semibold">Assinatura:</strong> Assine o contrato de parceria digitalmente pelo{" "}
+                        <strong className="text-on-surface font-semibold">Assinafy</strong> (o link será gerado imediatamente após o cadastro).
+                      </p>
                     </li>
-                    <li className="flex items-start gap-2">
-                      <span className="text-[#E2B042] font-bold">3. Ativação:</span>
-                      <span>Realize o primeiro pagamento da cota de condomínio via Pix ou boleto no painel do Asaas para liberar seu acesso à comunidade e repasses de AdSense.</span>
+                    <li className="flex items-start gap-3">
+                      <span className="w-5 h-5 rounded-full bg-cta text-on-cta text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        3
+                      </span>
+                      <p className="text-on-surface-variant">
+                        <strong className="text-on-surface font-semibold">Ativação:</strong> Realize o primeiro pagamento da cota de condomínio via Pix ou boleto no painel do Asaas para liberar seu acesso à comunidade e repasses de AdSense.
+                      </p>
                     </li>
-                  </ul>
+                  </ol>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -2273,8 +2293,11 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                       onChange={e => setFormData({ ...formData, nome_comercial: e.target.value })}
                       className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2.5 text-sm focus:border-[#E2B042] focus:outline-none transition-colors"
                     />
-                    <p className="text-[9px] text-[#E2B042]/85 mt-1 font-medium leading-relaxed">
-                      ⚠️ Atenção: Este nome será utilizado exatamente como o título da sua Playlist oficial dentro do canal principal da Cosmo Alma TV.
+                    <p className="mt-2 flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg bg-warning-container text-on-warning-container text-[11px] font-medium leading-relaxed">
+                      <span className="material-symbols-outlined text-[15px] shrink-0 mt-0.5" aria-hidden="true">info</span>
+                      <span>
+                        <strong>Atenção:</strong> Este nome será utilizado exatamente como o título da sua Playlist oficial dentro do canal principal da Cosmo Alma TV.
+                      </span>
                     </p>
                   </div>
                   <div>
@@ -2493,40 +2516,140 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
         );
       })()}
 
-        {/* Tab 2: Admin Dashboard */}
+        {/* Tab 2: Admin Dashboard (Stitch Minimalist Executive Layout) */}
         {mounted && activeTab === "admin" && currentUser && userRole === "admin" && (
-          <div className="space-y-8">
-            
-            {/* Top Cards - Financial Audit */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow">
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 block mb-1">Receita Bruta Adsense (YouTube)</span>
-                <span className="text-3xl font-bold font-[family-name:var(--font-josefin-sans)] text-white">
-                  R$ {totalAdsense.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                <span className="text-[10px] text-gray-500 block mt-1">Soma de todos os canais</span>
+          <div className="space-y-6">
+            {/* Page Header */}
+            <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="space-y-1">
+                <h1 className="font-display text-2xl font-semibold text-on-surface tracking-tight">
+                  Visão Geral do Condomínio
+                </h1>
+                <p className="text-sm text-on-surface-variant">
+                  Acompanhe receitas, saúde do canal principal e situação dos condôminos.
+                </p>
               </div>
-              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow">
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 block mb-1">Reserva ADM (30%)</span>
-                <span className="text-3xl font-bold font-[family-name:var(--font-josefin-sans)] text-[#E2B042]">
-                  R$ {retencao30.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                <span className="text-[10px] text-gray-500 block mt-1">Desconto custos operacionais / Notas Fiscais</span>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("financeiro");
+                    fetchTransacoes();
+                    fetchAsaasBalance();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-card text-on-surface border border-outline-variant text-xs font-medium hover:bg-surface-low transition-colors duration-150 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">account_balance</span>
+                  <span>Ver Financeiro</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    fetchYoutubeStats();
+                    fetchCondominos();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cta hover:bg-cta-hover text-on-cta text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs"
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">sync</span>
+                  <span>Atualizar dados</span>
+                </button>
               </div>
-              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow">
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 block mb-1">Fundo Partilha Condôminos (70%)</span>
-                <span className="text-3xl font-bold font-[family-name:var(--font-josefin-sans)] text-purple-400">
-                  R$ {fundoPartilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                <span className="text-[10px] text-gray-500 block mt-1">Líquido distribuído</span>
+            </header>
+
+            {/* View Switcher Tabs (Progressive Disclosure) */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="tablist"
+                aria-label="Visões do painel"
+                className="inline-flex items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={adminViewTab === "operacao"}
+                  onClick={() => setAdminViewTab("operacao")}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                    adminViewTab === "operacao"
+                      ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Operação &amp; Financeiro
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={adminViewTab === "sistema"}
+                  onClick={() => setAdminViewTab("sistema")}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                    adminViewTab === "sistema"
+                      ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Sistema &amp; APIs
+                </button>
               </div>
-              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow">
-                <span className="text-[10px] uppercase tracking-wider text-gray-400 block mb-1">Cota por Condômino Ativo</span>
-                <span className="text-3xl font-bold font-[family-name:var(--font-josefin-sans)] text-[#38A169]">
-                  R$ {valuePerEligible.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                <span className="text-[10px] text-gray-500 block mt-1">Dividido por {countEligible} ativos adimplentes</span>
-              </div>
+              <span className="text-xs text-on-surface-variant">
+                {countEligible} de {condominos.length} condôminos ativos adimplentes
+              </span>
+            </div>
+
+            {adminViewTab === "operacao" && (
+              <div className="space-y-6">
+            {/* Top Cards - Financial Audit (Stitch KPI Strip) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+              <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-on-surface-variant">Receita Bruta AdSense</span>
+                  <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">payments</span>
+                </div>
+                <div>
+                  <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
+                    R$ {totalAdsense.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-xs text-on-surface-variant block mt-1">Soma de todos os canais</span>
+                </div>
+              </article>
+
+              <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-on-surface-variant">Fundo de Caixa (30%)</span>
+                  <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">savings</span>
+                </div>
+                <div>
+                  <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
+                    R$ {retencao30.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-xs text-on-surface-variant block mt-1">Reserva operacional do portal</span>
+                </div>
+              </article>
+
+              <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-on-surface-variant">Repasse Condôminos (70%)</span>
+                  <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">account_balance_wallet</span>
+                </div>
+                <div>
+                  <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
+                    R$ {fundoPartilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-xs text-on-surface-variant block mt-1">Distribuição proporcional</span>
+                </div>
+              </article>
+
+              <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-on-surface-variant">Cota por Condômino Ativo</span>
+                  <span className="material-symbols-outlined text-[18px] text-success" aria-hidden="true">verified</span>
+                </div>
+                <div>
+                  <span className="font-display text-2xl font-semibold text-success tabular-nums block">
+                    R$ {valuePerEligible.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-xs text-on-surface-variant block mt-1">Dividido por {countEligible} ativos adimplentes</span>
+                </div>
+              </article>
             </div>
 
             {/* YouTube Channel Stats & Monetization Countdown */}
@@ -2892,11 +3015,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               </div>
             </div>
 
-            {/* List & Controls Split */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-              
-              {/* Creator List */}
-              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl lg:col-span-2 space-y-4">
+            {/* Creator List (Full-Width Clean Table in Operação & Financeiro) */}
+            <div className="bg-surface-card border border-outline-variant p-6 rounded-xl space-y-4">
                 <div className="flex justify-between items-center">
                   <h3 className="text-lg font-bold tracking-wider text-slate-900 dark:text-white font-[family-name:var(--font-josefin-sans)]">
                     Condôminos Registrados
@@ -2991,9 +3111,12 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   </table>
                 </div>
               </div>
+              </div>
+            )}
 
-              {/* Simulation Hub & System Logs */}
-              <div className="space-y-6">
+            {/* TAB 2: Sistema & APIs (Secondary technical tools tucked away cleanly) */}
+            {adminViewTab === "sistema" && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
                 
                 {/* System Triggers */}
                 <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-4">
@@ -3249,8 +3372,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </div>
 
               </div>
-
-            </div>
+            )}
 
           </div>
         )}
@@ -3371,9 +3493,9 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               )}
 
               {/* Tabela de Convites */}
-              <div className="overflow-x-auto border border-gray-800 rounded-xl">
+              <div className="overflow-x-auto border border-outline-variant rounded-xl bg-surface-card">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#111622] text-gray-400 uppercase text-[10px] tracking-wider border-b border-gray-800">
+                  <thead className="bg-surface text-on-surface-variant uppercase text-[10px] font-semibold tracking-wider border-b border-outline-variant">
                     <tr>
                       <th className="py-3 px-4">Destinatário</th>
                       <th className="py-3 px-4">Token</th>
@@ -3382,16 +3504,16 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                       <th className="py-3 px-4 text-right">Ações</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-800/60 bg-[#1A1D29]/40">
+                  <tbody className="divide-y divide-outline-variant bg-surface-card">
                     {loadingConvites ? (
                       <tr>
-                        <td colSpan={5} className="py-6 text-center text-gray-500">
+                        <td colSpan={5} className="py-8 text-center text-on-surface-variant">
                           Carregando convites...
                         </td>
                       </tr>
                     ) : convitesList.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-6 text-center text-gray-500">
+                        <td colSpan={5} className="py-8 text-center text-on-surface-variant font-medium">
                           Nenhum convite emitido até o momento.
                         </td>
                       </tr>
@@ -3521,201 +3643,227 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
           let currentOffset = 0;
 
           return (
-            <div className="space-y-8 animate-fadeIn print:hidden">
-              
-              {/* Filter, Month Selector & Action Buttons */}
-              <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center bg-[#1A1D29] border border-gray-800 p-4 rounded-xl gap-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-md font-bold text-amber-800 dark:text-[#E2B042] uppercase tracking-wider font-[family-name:var(--font-josefin-sans)]">
-                      Controle Financeiro & Conciliação Bancária
-                    </h2>
+            <div className="space-y-6 animate-fadeIn print:hidden">
+              {/* Stitch Page Header */}
+              <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="font-display text-2xl font-semibold text-on-surface tracking-tight">
+                      Controle Financeiro e Conciliação
+                    </h1>
                     {asaasBalance && (
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${isConciliado ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-green-950/60 dark:text-green-400 dark:border-green-800/60' : 'bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60'}`}>
-                        {isConciliado ? "🟢 100% Conciliado" : "🟡 Divergência de Caixa"}
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                          isConciliado
+                            ? "bg-success-container text-on-success-container"
+                            : "bg-warning-container text-on-warning-container"
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${isConciliado ? "bg-success" : "bg-warning"}`}
+                        />
+                        {isConciliado ? "100% Conciliado" : "Divergência de Caixa"}
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-slate-600 dark:text-gray-400 mt-0.5 font-medium">Encontro de contas fiel integrado ao banco Asaas e relatórios executivos para sócios</p>
+                  <p className="text-sm text-on-surface-variant">
+                    Prestação de contas integrada ao banco Asaas e relatórios executivos para sócios.
+                  </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <input
+                    type="month"
+                    value={filtroMes}
+                    onChange={(e) => {
+                      setFiltroMes(e.target.value);
+                      fetchTransacoes(e.target.value);
+                    }}
+                    className="bg-surface-card border border-outline-variant text-on-surface rounded-lg px-3 py-2 text-xs font-medium"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleExportCSV}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-card text-on-surface border border-outline-variant text-xs font-medium hover:bg-surface-low transition-colors duration-150 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
+                    <span>Exportar CSV</span>
+                  </button>
                   <button
                     type="button"
                     disabled={syncingAsaas}
                     onClick={handleSincronizarAsaas}
-                    className="px-3 py-2 bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-300 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 dark:text-blue-300 dark:border-blue-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
-                    title="Sincronizar pagamentos e transferências da conta Asaas"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cta hover:bg-cta-hover text-on-cta text-xs font-semibold transition-colors duration-150 cursor-pointer disabled:opacity-50 shadow-2xs"
                   >
-                    {syncingAsaas ? (
-                      <>
-                        <span className="animate-spin text-xs">🌀</span> Sincronizando...
-                      </>
-                    ) : (
-                      <>🔄 Sincronizar Asaas</>
-                    )}
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">sync</span>
+                    <span>{syncingAsaas ? "Sincronizando..." : "Sincronizar Asaas"}</span>
                   </button>
-
-                  <button
-                    type="button"
-                    disabled={migratingAsaas}
-                    onClick={handleMigrarAsaasPJ}
-                    className="px-3 py-2 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 dark:text-purple-300 dark:border-purple-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
-                    title="Migrar condôminos ativos para a conta Asaas PJ (Cosmo Alma TV LTDA)"
-                  >
-                    {migratingAsaas ? (
-                      <>
-                        <span className="animate-spin text-xs">🌀</span> Migrando PJ...
-                      </>
-                    ) : (
-                      <>🏛️ Migrar para Asaas PJ</>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={deduplicandoLoading}
-                    onClick={handleDeduplicarTransacoes}
-                    className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 dark:bg-amber-950/30 dark:hover:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800/30 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
-                    title="Auditar e remover duplicidades de cotas e transações"
-                  >
-                    {deduplicandoLoading ? (
-                      <>
-                        <span className="animate-spin text-xs">🌀</span> Auditando...
-                      </>
-                    ) : (
-                      <>🧹 Auditar Duplicidades</>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportCSV}
-                    className="px-3 py-2 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 dark:text-emerald-300 dark:border-emerald-800/40 text-xs font-bold rounded-lg uppercase tracking-wide transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
-                    title="Exportar extrato do mês em formato CSV / Planilha"
-                  >
-                    📥 Exportar CSV
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsExecutiveReportOpen(true)}
-                    className="px-3.5 py-2 bg-gradient-to-r from-[#E2B042] to-[#F6E05E] hover:from-[#D69E2E] hover:to-[#ECC94B] text-black text-xs font-extrabold rounded-lg uppercase tracking-wider transition-all shadow-[0_2px_10px_rgba(226,176,66,0.2)] cursor-pointer flex items-center gap-1.5"
-                  >
-                    📊 Apresentação aos Sócios (PDF)
-                  </button>
-
-                  <div className="flex items-center gap-1.5 pl-2 border-l border-gray-200 dark:border-gray-800">
-                    <label className="text-[10px] text-slate-700 dark:text-gray-400 uppercase tracking-wide font-bold">Mês:</label>
-                    <input
-                      type="month"
-                      value={filtroMes}
-                      onChange={(e) => {
-                        setFiltroMes(e.target.value);
-                        fetchTransacoes(e.target.value);
-                      }}
-                      className="bg-white dark:bg-[#111622] border border-gray-300 dark:border-gray-800 text-slate-900 dark:text-white rounded-lg px-2.5 py-1.5 text-xs focus:border-[#E2B042] focus:outline-none font-semibold shadow-sm"
-                    />
-                  </div>
                 </div>
-              </div>
+              </header>
 
-              {/* Summary Cards & Bank Reconciliation (Encontro de Contas) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                
+              {/* Stitch KPI Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
                 {/* 1. Saldo Real em Conta Asaas */}
-                <div className="bg-white dark:bg-[#1A1D29] border border-blue-200 dark:border-blue-900/40 p-5 rounded-xl mystic-glow relative overflow-hidden bg-gradient-to-br from-blue-50/60 via-white to-blue-50/20 dark:from-[#1A1D29] dark:via-[#161B29] dark:to-[#121E33] shadow-sm">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-blue-900 dark:text-blue-300 font-bold flex items-center gap-1">
-                      <span>🏦</span> Saldo Real em Conta (Asaas)
-                    </span>
+                <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-on-surface-variant">Saldo em Conta (Asaas)</span>
                     <button
                       type="button"
                       onClick={fetchAsaasBalance}
                       disabled={loadingAsaasBalance}
-                      className="text-[10px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer disabled:opacity-50"
                       title="Atualizar saldo bancário do Asaas agora"
                     >
-                      {loadingAsaasBalance ? "🌀..." : "🔄 Atualizar"}
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">account_balance</span>
                     </button>
                   </div>
-                  <span className="text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] text-blue-700 dark:text-blue-400 block">
-                    {loadingAsaasBalance && !asaasBalance ? (
-                      <span className="text-xs text-gray-400 animate-pulse">Consultando banco...</span>
-                    ) : (
-                      `R$ ${(asaasBalance?.saldoAsaasReal ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                    )}
-                  </span>
-                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex flex-col gap-0.5 text-[10px]">
-                    <div className="flex justify-between text-slate-600 dark:text-gray-400 font-medium">
-                      <span>Status Reconciliação:</span>
-                      <span className={isConciliado ? "text-emerald-700 dark:text-green-400 font-bold" : "text-amber-700 dark:text-amber-400 font-bold"}>
-                        {isConciliado ? "🟢 Bateu 100%" : `🟡 Dif. R$ ${Math.abs(diferencaConciliacao).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
-                      </span>
-                    </div>
-                    {asaasBalance && asaasBalance.saldoAsaasBloqueado > 0 ? (
-                      <div className="flex justify-between text-slate-500 dark:text-gray-500">
-                        <span>A liberar/bloqueado:</span>
-                        <span>R$ {asaasBalance.saldoAsaasBloqueado.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                      </div>
-                    ) : (
-                      <div className="flex justify-between text-slate-500 dark:text-gray-500">
-                        <span>Origem dos Dados:</span>
-                        <span className="text-blue-600 dark:text-blue-300/80 font-mono font-medium">API Oficial Asaas</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* 2. Total de Entradas do Mês */}
-                <div className="bg-white dark:bg-[#1A1D29] border border-gray-200 dark:border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden shadow-sm">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-gray-400 font-bold">Entradas ({filtroMes})</span>
-                    <span className="text-xs">📈</span>
-                  </div>
-                  <span className="text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] text-emerald-700 dark:text-[#38A169] block">
-                    R$ {totalEntradas.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex justify-between text-[10px] text-slate-600 dark:text-gray-400 font-medium">
-                    <span>Cotas: R$ {totalCotas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                    <span>Adsense: R$ {totalAdsense.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                </div>
-
-                {/* 3. Total de Saídas do Mês */}
-                <div className="bg-white dark:bg-[#1A1D29] border border-gray-200 dark:border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden shadow-sm">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-gray-400 font-bold">Saídas ({filtroMes})</span>
-                    <span className="text-xs">📉</span>
-                  </div>
-                  <span className="text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] text-rose-700 dark:text-[#E53E3E] block">
-                    R$ {totalSaidas.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex justify-between text-[10px] text-slate-600 dark:text-gray-400 font-medium">
-                    <span>{transacoesPagas.filter(t => t.tipo === "SAIDA").length} lançamentos pagos</span>
-                    <span className="text-rose-700 dark:text-red-400/80 font-medium">Despesas operacionais</span>
-                  </div>
-                </div>
-
-                {/* 4. Saldo Líquido do Mês & Acumulado */}
-                <div className="bg-white dark:bg-[#1A1D29] border border-gray-200 dark:border-gray-800 p-5 rounded-xl mystic-glow relative overflow-hidden border-l-4 border-l-[#E2B042] shadow-sm">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] uppercase tracking-wider text-slate-600 dark:text-gray-400 font-bold">Resultado do Mês</span>
-                    <span className="text-xs">⚖️</span>
-                  </div>
-                  <span className={`text-2xl lg:text-3xl font-extrabold font-[family-name:var(--font-josefin-sans)] block ${saldoLiquido >= 0 ? 'text-amber-800 dark:text-[#E2B042]' : 'text-rose-700 dark:text-red-400'}`}>
-                    R$ {saldoLiquido.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                  <div className="mt-2 pt-2 border-t border-gray-200 dark:border-gray-800/80 flex justify-between text-[10px] text-slate-600 dark:text-gray-400 font-medium">
-                    <span>Acumulado Histórico:</span>
-                    <span className="text-slate-900 dark:text-white font-mono font-extrabold">
-                      R$ {saldoSistemaAcumulado.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  <div>
+                    <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
+                      {loadingAsaasBalance && !asaasBalance ? (
+                        <span className="text-xs text-on-surface-variant animate-pulse">Consultando...</span>
+                      ) : (
+                        `R$ ${(asaasBalance?.saldoAsaasReal ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      )}
+                    </span>
+                    <span className={`text-xs block mt-1 tabular-nums ${isConciliado ? "text-success" : "text-warning"}`}>
+                      {isConciliado
+                        ? "Conciliação 100% em dia"
+                        : `Dif. conciliação: R$ ${Math.abs(diferencaConciliacao).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`}
                     </span>
                   </div>
+                </article>
+
+                {/* 2. Total de Entradas do Mês */}
+                <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-on-surface-variant">Entradas ({filtroMes})</span>
+                    <span className="material-symbols-outlined text-[18px] text-success" aria-hidden="true">arrow_downward</span>
+                  </div>
+                  <div>
+                    <span className="font-display text-2xl font-semibold text-success tabular-nums block">
+                      R$ {totalEntradas.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                    <span className="text-xs text-on-surface-variant block mt-1 tabular-nums">
+                      Cotas: R$ {totalCotas.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} • AdSense: R$ {totalAdsense.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </article>
+
+                {/* 3. Total de Saídas do Mês */}
+                <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-on-surface-variant">Saídas ({filtroMes})</span>
+                    <span className="material-symbols-outlined text-[18px] text-error" aria-hidden="true">arrow_upward</span>
+                  </div>
+                  <div>
+                    <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
+                      R$ {totalSaidas.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                    <span className="text-xs text-on-surface-variant block mt-1 tabular-nums">
+                      {transacoesPagas.filter((t) => t.tipo === "SAIDA").length} lançamentos pagos
+                    </span>
+                  </div>
+                </article>
+
+                {/* 4. Resultado do Mês */}
+                <article className="bg-surface-card border border-outline-variant p-5 rounded-xl flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-on-surface-variant">Resultado do Mês</span>
+                    <span className="material-symbols-outlined text-[18px] text-on-surface-variant" aria-hidden="true">analytics</span>
+                  </div>
+                  <div>
+                    <span className={`font-display text-2xl font-semibold tabular-nums block ${saldoLiquido >= 0 ? "text-on-surface" : "text-error"}`}>
+                      R$ {saldoLiquido.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                    <span className="text-xs text-on-surface-variant block mt-1 tabular-nums">
+                      Acumulado: R$ {saldoSistemaAcumulado.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </article>
+              </div>
+
+              {/* Stitch 3-Tab Focused Financial Workflow + Secondary Links */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div
+                  role="tablist"
+                  aria-label="Seções financeiras"
+                  className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={financeiroViewTab === "conciliacao"}
+                    onClick={() => setFinanceiroViewTab("conciliacao")}
+                    className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer flex items-center gap-1.5 ${
+                      financeiroViewTab === "conciliacao"
+                        ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    <span>Conciliação &amp; Extrato</span>
+                    {transacoesPendentes.length > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-warning-container text-on-warning-container text-[10px] font-semibold tabular-nums">
+                        {transacoesPendentes.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={financeiroViewTab === "dre"}
+                    onClick={() => setFinanceiroViewTab("dre")}
+                    className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                      financeiroViewTab === "dre"
+                        ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    DRE &amp; Adimplência
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={financeiroViewTab === "lancamento"}
+                    onClick={() => setFinanceiroViewTab("lancamento")}
+                    className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                      financeiroViewTab === "lancamento"
+                        ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    Lançamento Manual
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={deduplicandoLoading}
+                    onClick={handleDeduplicarTransacoes}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-primary hover:bg-surface-low transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {deduplicandoLoading ? "Auditando..." : "Auditar duplicidades"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={migratingAsaas}
+                    onClick={handleMigrarAsaasPJ}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-primary hover:bg-surface-low transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {migratingAsaas ? "Migrando..." : "Migrar Asaas PJ"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsExecutiveReportOpen(true)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-primary hover:bg-surface-low transition-colors cursor-pointer"
+                  >
+                    Apresentação Sócios (PDF)
+                  </button>
                 </div>
               </div>
 
-              {/* Visual Analytics & Executive Charts Section */}
+              {/* TAB 2: DRE & Adimplência (Visual Analytics & Executive Charts Section) */}
+              {financeiroViewTab === "dre" && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 {/* Chart 1: Donut de Despesas por Categoria */}
@@ -3928,9 +4076,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </div>
 
               </div>
+              )}
 
-              {/* Movimentações Pendentes de Aprovação (Asaas / Caixa) */}
-              {transacoesPendentes.length > 0 && (
+              {/* TAB 1: Conciliação & Extrato — Movimentações Pendentes de Aprovação */}
+              {financeiroViewTab === "conciliacao" && transacoesPendentes.length > 0 && (
                 <div className="bg-amber-50/80 dark:bg-[#1A1D29] border border-amber-300 dark:border-amber-800/40 p-6 rounded-xl space-y-4 dark:bg-gradient-to-r dark:from-[#1A1D29] dark:via-[#241F1A] dark:to-[#1A1D29] shadow-sm">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
@@ -4018,11 +4167,9 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </div>
               )}
 
-              {/* Columns layout: Launch Form + History */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                
-                {/* Form to Launch Transaction */}
-                <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-4 h-fit">
+              {/* TAB 3: Lançamento Manual */}
+              {financeiroViewTab === "lancamento" && (
+                <div className="max-w-2xl bg-surface-card border border-outline-variant p-6 rounded-xl space-y-4">
                   <h3 className="text-sm font-semibold tracking-wider uppercase text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
                     Lançar Transação Manual
                   </h3>
@@ -4155,9 +4302,11 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     </button>
                   </form>
                 </div>
+              )}
 
-                {/* Transactions List */}
-                <div className="lg:col-span-2 bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-4">
+              {/* TAB 1: Conciliação & Extrato — Histórico de Lançamentos */}
+              {financeiroViewTab === "conciliacao" && (
+                <div className="bg-surface-card border border-outline-variant p-6 rounded-xl space-y-4">
                   <div className="flex justify-between items-center">
                     <h3 className="text-sm font-bold tracking-wider uppercase text-slate-900 dark:text-gray-400">
                       Histórico de Lançamentos ({filtroMes})
@@ -4280,8 +4429,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                     </div>
                   )}
                 </div>
-
-              </div>
+              )}
 
               {/* Modal de Gerenciamento de Categorias */}
               {isCategoriasModalOpen && (
@@ -5563,9 +5711,13 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
       </div>
       
       {/* Footer */}
-      <footer className="border-t border-[#E2B042]/10 py-6 text-center text-[10px] text-gray-500 bg-[#1A1D29]/50 mt-auto print:hidden">
-        <p>© 2026 Cosmo Alma TV. Todos os direitos reservados à Egrégora de Criadores.</p>
-        <p className="mt-1 text-gray-600">Desenvolvido em conformidade com o Contrato V3 e regulamentos do Asaas/YouTube.</p>
+      <footer className="border-t border-outline-variant py-5 px-6 text-center text-xs text-on-surface-variant bg-surface-card mt-auto print:hidden">
+        <p className="font-medium text-on-surface">
+          © 2026 Cosmo Alma TV. Todos os direitos reservados à Egrégora de Criadores.
+        </p>
+        <p className="mt-1 text-[11px] text-on-surface-variant">
+          Desenvolvido em conformidade com o Contrato V3 e regulamentos do Asaas/YouTube.
+        </p>
       </footer>
       </div>
     </div>

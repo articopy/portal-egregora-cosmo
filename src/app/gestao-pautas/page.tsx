@@ -802,7 +802,7 @@ export default function GestaoPautasPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#111622] text-white flex flex-col md:flex-row">
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col md:flex-row">
       <PortalSidebar
         activeKey={activeTab === "agentes" ? "agentes" : "gestao-pautas"}
         userRole="admin"
@@ -821,70 +821,132 @@ export default function GestaoPautasPage() {
         }}
       />
 
-      <div className="flex-1 min-w-0 md:h-screen md:overflow-y-auto">
-      {/* Topbar */}
-      <header className="border-b border-gray-800 bg-[#1A1D29]/90 backdrop-blur sticky top-0 z-20">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div>
-              <h1 className="text-lg font-bold text-[#E2B042] tracking-wide">
-                {activeTab === "agentes"
-                  ? "🤖 Central de IA e Briefing Executivo dos Sócios"
-                  : "🧠 Gestão de Pautas V2 & Orquestração de Agentes IA"}
-              </h1>
-              <p className="text-[11px] text-gray-400">
-                {activeTab === "agentes"
-                  ? "Briefing Executivo (Skill 5) • YouTube Analytics OAuth 2.0 • Ecossistema das 6 Skills"
-                  : "Calendário Mensal & Kanban (4 Longos + 12 Shorts) • Anti-duplicidade • Envio E-mail & WhatsApp"}
-              </p>
-            </div>
+      <div className="flex-1 min-w-0 bg-surface md:h-screen md:overflow-y-auto">
+      <main className="max-w-[1240px] mx-auto p-5 sm:p-6 lg:p-8 space-y-6">
+        {/* Stitch Page Header */}
+        <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl font-semibold text-on-surface tracking-tight">
+              {activeTab === "agentes"
+                ? "Central de IA e Briefing Executivo dos Sócios"
+                : "Gestão de Pautas"}
+            </h1>
+            <p className="text-sm text-on-surface-variant">
+              {activeTab === "agentes"
+                ? "Briefing Executivo (Skill 5), YouTube Analytics OAuth 2.0 e mapa dos 6 Agentes IA."
+                : "Calendário editorial mensal (4 Vídeos Longos + 12 Shorts) com verificação antiduplicidade."}
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => router.push("/gestao-editores")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-card text-on-surface border border-outline-variant text-xs font-medium hover:bg-surface-low transition-colors duration-150 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">movie_edit</span>
+              <span>Esteira de Editores</span>
+            </button>
+            {activeTab === "ciclos" && selectedCreatorId && (
+              <button
+                type="button"
+                disabled={busyCreatorId === selectedCreatorId}
+                onClick={() => handleGenerateCycle(selectedCreatorId)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cta hover:bg-cta-hover text-on-cta text-xs font-semibold transition-colors duration-150 cursor-pointer disabled:opacity-50 shadow-2xs"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">auto_awesome</span>
+                <span>
+                  {busyCreatorId === selectedCreatorId && busyAction === "generate"
+                    ? "Gerando 4+12..."
+                    : "Gerar Grade 4+12 com IA"}
+                </span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Stitch View Tabs + Compact Month Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Modos de gestão de pautas"
+            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-surface-container border border-outline-variant"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "ciclos"}
+              onClick={() => setActiveTab("ciclos")}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                activeTab === "ciclos"
+                  ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                  : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              Calendário &amp; Grade
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "agentes"}
+              onClick={() => {
+                setActiveTab("agentes");
+                loadAgentsHub();
+              }}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                activeTab === "agentes"
+                  ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                  : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              Central de IA &amp; Briefing
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "telemetria"}
+              onClick={() => {
+                setActiveTab("telemetria");
+                loadTelemetry();
+              }}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                activeTab === "telemetria"
+                  ? "bg-surface-card text-on-surface font-semibold shadow-2xs"
+                  : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              Telemetria IA
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 bg-surface-card border border-outline-variant rounded-lg p-1">
+              {monthRibbon.slice(0, 4).map((mComp) => {
+                const isActive = mComp === competencia;
+                return (
+                  <button
+                    key={mComp}
+                    type="button"
+                    onClick={() => setCompetencia(mComp)}
+                    className={`px-2.5 py-1 rounded text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                      isActive
+                        ? "bg-primary text-on-primary font-semibold"
+                        : "text-on-surface-variant hover:bg-surface-low"
+                    }`}
+                  >
+                    {formatMonthLabel(mComp)}
+                  </button>
+                );
+              })}
+            </div>
             <input
               type="month"
               value={competencia}
               onChange={(e) => setCompetencia(e.target.value)}
-              className="bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2"
+              className="bg-surface-card border border-outline-variant text-on-surface text-xs rounded-lg px-2.5 py-1.5"
             />
-            <div className="inline-flex bg-[#111622] border border-gray-800 rounded-lg p-1">
-              <button
-                onClick={() => setActiveTab("ciclos")}
-                className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
-                  activeTab === "ciclos" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300"
-                }`}
-              >
-                📅 Calendário & Kanban
-              </button>
-              <button
-                onClick={() => {
-                  setActiveTab("agentes");
-                  loadAgentsHub();
-                }}
-                className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
-                  activeTab === "agentes" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300"
-                }`}
-              >
-                🤖 Central de IA & Briefing
-              </button>
-              <button
-                onClick={() => {
-                  setActiveTab("telemetria");
-                  loadTelemetry();
-                }}
-                className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
-                  activeTab === "telemetria" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300"
-                }`}
-              >
-                📊 Telemetria IA
-              </button>
-            </div>
-            <ThemeToggle />
           </div>
         </div>
-      </header>
-
-      <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5 space-y-5">
         {toast && (
           <div className="bg-[#38A169]/20 border border-[#38A169]/50 text-emerald-200 px-4 py-3 rounded-xl text-xs font-semibold">
             {toast}

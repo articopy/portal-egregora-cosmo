@@ -13,29 +13,40 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-const THEME_STORAGE_KEY = "egregora-theme";
+const THEME_STORAGE_KEY = "egregora-theme-v2";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("dark");
+  const [theme, setThemeState] = useState<Theme>("light");
   const [mounted, setMounted] = useState(false);
 
+  const applyThemeClass = (newTheme: Theme) => {
+    const root = document.documentElement;
+    if (newTheme === "dark") {
+      root.classList.remove("light");
+      root.classList.add("dark");
+      root.setAttribute("data-theme", "dark");
+    } else {
+      root.classList.remove("dark");
+      root.classList.add("light");
+      root.setAttribute("data-theme", "light");
+    }
+  };
+
   useEffect(() => {
-    // Determine initial theme from localStorage or document class
     try {
       const savedTheme = localStorage.getItem(THEME_STORAGE_KEY) as Theme | null;
-      if (savedTheme === "light") {
-        setThemeState("light");
-        applyThemeClass("light");
-      } else {
+      if (savedTheme === "dark") {
         setThemeState("dark");
         applyThemeClass("dark");
+      } else {
+        setThemeState("light");
+        applyThemeClass("light");
       }
     } catch (e) {
       console.warn("Could not read theme from localStorage", e);
     }
     setMounted(true);
 
-    // Sync across browser tabs
     const handleStorage = (e: StorageEvent) => {
       if (e.key === THEME_STORAGE_KEY && (e.newValue === "light" || e.newValue === "dark")) {
         setThemeState(e.newValue);
@@ -46,19 +57,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
-
-  const applyThemeClass = (newTheme: Theme) => {
-    const root = document.documentElement;
-    if (newTheme === "light") {
-      root.classList.remove("dark");
-      root.classList.add("light");
-      root.setAttribute("data-theme", "light");
-    } else {
-      root.classList.remove("light");
-      root.classList.add("dark");
-      root.setAttribute("data-theme", "dark");
-    }
-  };
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
@@ -71,8 +69,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
+    setTheme(theme === "dark" ? "light" : "dark");
   };
 
   return (

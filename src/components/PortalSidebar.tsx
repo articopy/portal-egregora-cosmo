@@ -22,9 +22,8 @@ interface PortalSidebarProps {
   activeKey: PortalNavKey;
   userRole: "admin" | "creator";
   userEmail?: string | null;
-  /** Optional SPA tab handler used inside src/app/[[...tab]]/page.tsx and /gestao-pautas */
+  pendingFinanceCount?: number;
   onNavigate?: (key: PortalNavKey) => boolean | void;
-  /** Optional custom logout handler */
   onLogout?: () => Promise<void> | void;
 }
 
@@ -48,43 +47,43 @@ const ADMIN_GROUPS: NavGroup[] = [
   {
     id: "gestao",
     step: "1",
-    title: "GESTÃO",
+    title: "Gestão",
     items: [
-      { key: "convites", label: "Gerenciador de Convites", icon: "🎟️", href: "/convites" },
-      { key: "onboarding", label: "Onboarding Público", icon: "🌌", href: "/onboarding" },
-      { key: "financeiro", label: "Controle Financeiro", icon: "💰", href: "/financeiro" },
-      { key: "treinamentos", label: "Academia Cosmo", icon: "🎬", href: "/treinamentos" },
+      { key: "convites", label: "Gerenciador de Convites", icon: "confirmation_number", href: "/convites" },
+      { key: "onboarding", label: "Onboarding Público", icon: "person_add", href: "/onboarding" },
+      { key: "financeiro", label: "Controle Financeiro", icon: "account_balance", href: "/financeiro" },
+      { key: "treinamentos", label: "Academia Cosmo", icon: "school", href: "/treinamentos" },
     ],
   },
   {
     id: "producao",
     step: "2",
-    title: "LINHA DE PRODUÇÃO",
+    title: "Linha de Produção",
     items: [
-      { key: "gestao-pautas", label: "Gestão de Pautas", icon: "🧠", href: "/gestao-pautas", badge: "V2" },
-      { key: "creator", label: "Área do Criador", icon: "🧘", href: "/creator" },
-      { key: "gestao-editores", label: "Gestão de Editores", icon: "🎞️", href: "/gestao-editores" },
-      { key: "otimizador-youtube", label: "Otimizador YouTube", icon: "✂️", href: "/otimizador-youtube" },
+      { key: "gestao-pautas", label: "Gestão de Pautas", icon: "calendar_month", href: "/gestao-pautas" },
+      { key: "creator", label: "Área do Criador", icon: "edit_note", href: "/creator" },
+      { key: "gestao-editores", label: "Gestão de Editores", icon: "movie_edit", href: "/gestao-editores" },
+      { key: "otimizador-youtube", label: "Otimizador YouTube", icon: "trending_up", href: "/otimizador-youtube" },
     ],
   },
   {
     id: "monetizacao",
     step: "3",
-    title: "MONETIZAÇÃO",
+    title: "Monetização",
     items: [
-      { key: "gestao-loja", label: "Gestão da Loja", icon: "🛍️", href: "/gestao-loja", badge: "POD" },
+      { key: "gestao-loja", label: "Gestão da Loja", icon: "storefront", href: "/gestao-loja", badge: "POD" },
     ],
   },
   {
     id: "automacoes",
     step: "⚡",
-    title: "AUTOMAÇÕES & IA",
+    title: "Automações & IA",
     dashedRail: true,
     items: [
       {
         key: "agentes",
         label: "Central de IA e Briefing Executivo dos Sócios",
-        icon: "🤖",
+        icon: "smart_toy",
         href: "/gestao-pautas?tab=agentes",
       },
     ],
@@ -92,14 +91,25 @@ const ADMIN_GROUPS: NavGroup[] = [
 ];
 
 const CREATOR_ITEMS: NavItem[] = [
-  { key: "creator", label: "Área do Criador", icon: "🧘", href: "/creator" },
-  { key: "treinamentos", label: "Academia Cosmo", icon: "🎬", href: "/treinamentos", badge: "AULAS" },
+  { key: "creator", label: "Área do Criador", icon: "edit_note", href: "/creator" },
+  { key: "treinamentos", label: "Academia Cosmo", icon: "school", href: "/treinamentos", badge: "AULAS" },
 ];
+
+function getInitials(email?: string | null, role?: "admin" | "creator"): string {
+  if (!email) return role === "admin" ? "AD" : "CR";
+  const prefix = email.split("@")[0] || "";
+  const parts = prefix.split(/[._-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return prefix.slice(0, 2).toUpperCase() || "AD";
+}
 
 export function PortalSidebar({
   activeKey,
   userRole,
   userEmail,
+  pendingFinanceCount = 0,
   onNavigate,
   onLogout,
 }: PortalSidebarProps) {
@@ -126,151 +136,183 @@ export function PortalSidebar({
   };
 
   const isDashboardActive = activeKey === "admin";
+  const initials = getInitials(userEmail, userRole);
 
   return (
     <>
-      {/* Mobile Header Bar */}
-      <header className="md:hidden bg-[#1A1D29] border-b border-[#E2B042]/20 p-4 flex items-center justify-between sticky top-0 z-30 shrink-0 print:hidden">
+      {/* Mobile Header Bar (Stitch Shell Parity) */}
+      <header className="md:hidden flex items-center justify-between px-4 py-2.5 bg-surface-card border-b border-outline-variant sticky top-0 z-30 shrink-0 print:hidden">
         <div
-          onClick={() => handleItemClick({ key: userRole === "admin" ? "admin" : "creator", href: userRole === "admin" ? "/admin" : "/creator" })}
-          className="flex items-center gap-3 cursor-pointer"
+          onClick={() =>
+            handleItemClick({
+              key: userRole === "admin" ? "admin" : "creator",
+              href: userRole === "admin" ? "/admin" : "/creator",
+            })
+          }
+          className="flex items-center gap-2.5 cursor-pointer"
         >
           <img
             src="/logo.png"
-            alt="Cosmo Alma TV Logo"
-            className="h-8 w-8 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622]"
+            alt="Cosmo Alma TV"
+            className="w-8 h-8 rounded-lg object-contain bg-[#11131B] p-0.5 border border-outline-variant shrink-0"
           />
-          <div>
-            <div className="text-sm font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
-              COSMO ALMA TV
-            </div>
-            <div className="text-[9px] uppercase tracking-[0.18em] text-[#E2B042]">Portal Egrégora</div>
+          <div className="flex flex-col">
+            <span className="font-display font-semibold text-sm text-on-surface leading-tight">
+              Cosmo Alma TV
+            </span>
+            <span className="text-[11px] font-medium text-on-surface-variant leading-tight">
+              Portal Egrégora
+            </span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex items-center gap-1.5">
           <ThemeToggle variant="icon" />
           <button
             type="button"
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label="Abrir menu de navegação"
-            className="text-gray-300 hover:text-white p-1.5 rounded-lg border border-gray-800 bg-[#111622] cursor-pointer"
+            aria-expanded={mobileOpen}
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-on-surface-variant hover:bg-surface-low transition-colors duration-150 cursor-pointer"
           >
-            {mobileOpen ? (
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            ) : (
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            )}
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+              {mobileOpen ? "close" : "menu"}
+            </span>
           </button>
         </div>
       </header>
 
-      {/* Sidebar Desktop & Mobile Drawer */}
+      {/* Sidebar Desktop & Mobile Drawer (Stitch Shell Parity) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-[268px] bg-[#1A1D29]/95 border-r border-[#E2B042]/20 flex flex-col justify-between transition-transform duration-300 md:translate-x-0 md:static md:h-screen shrink-0 print:hidden ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        aria-label="Navegação principal"
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-surface-card border-r border-outline-variant flex flex-col justify-between transition-transform duration-200 md:translate-x-0 md:static md:h-screen shrink-0 print:hidden ${
+          mobileOpen ? "translate-x-0 shadow-xl" : "-translate-x-full"
         }`}
       >
         <div className="flex flex-col min-h-0 flex-1">
-          {/* Logo Brand */}
+          {/* Brand Header */}
           <div
-            onClick={() => handleItemClick({ key: userRole === "admin" ? "admin" : "creator", href: userRole === "admin" ? "/admin" : "/creator" })}
-            className="flex items-center gap-3 py-5 px-5 border-b border-gray-800/90 cursor-pointer shrink-0"
+            onClick={() =>
+              handleItemClick({
+                key: userRole === "admin" ? "admin" : "creator",
+                href: userRole === "admin" ? "/admin" : "/creator",
+              })
+            }
+            className="flex items-center gap-2.5 px-4 py-4 border-b border-outline-variant cursor-pointer shrink-0"
           >
             <img
               src="/logo.png"
-              alt="Cosmo Alma TV Logo"
-              className="h-10 w-10 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622] mystic-glow"
+              alt="Cosmo Alma TV"
+              className="w-9 h-9 rounded-lg object-contain bg-[#11131B] p-1 border border-outline-variant shrink-0"
             />
-            <div>
-              <h1 className="text-sm font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
-                COSMO ALMA TV
-              </h1>
-              <p className="text-[9px] uppercase tracking-[0.2em] text-[#E2B042]">Portal Egrégora CMS</p>
+            <div className="flex flex-col min-w-0">
+              <span className="font-display font-semibold text-sm text-on-surface leading-tight truncate">
+                Cosmo Alma TV
+              </span>
+              <span className="text-[11px] font-medium text-on-surface-variant leading-tight">
+                Portal Egrégora
+              </span>
             </div>
           </div>
 
           {/* Scrollable Navigation Tree */}
-          <nav className="flex-1 overflow-y-auto px-3.5 py-4 space-y-4">
+          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
             {userRole === "admin" ? (
               <>
-                {/* 0. Dashboard Principal (Destaque Topo) */}
-                <button
-                  type="button"
-                  onClick={() => handleItemClick({ key: "admin", href: "/admin" })}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold tracking-wide transition-all duration-200 flex items-center gap-2.5 cursor-pointer ${
-                    isDashboardActive
-                      ? "bg-[#E2B042] text-[#111622] shadow-[0_0_16px_rgba(226,176,66,0.3)]"
-                      : "bg-[#111622]/70 text-white hover:bg-[#111622] border border-gray-800 hover:border-[#E2B042]/30"
-                  }`}
-                >
-                  <span className="text-sm leading-none">⊞</span>
-                  <span>Dashboard</span>
-                </button>
+                {/* Primary Item: Dashboard */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => handleItemClick({ key: "admin", href: "/admin" })}
+                    aria-current={isDashboardActive ? "page" : undefined}
+                    className={`w-full text-left px-3 py-2 rounded-lg text-[13px] transition-colors duration-150 flex items-center gap-2.5 cursor-pointer ${
+                      isDashboardActive
+                        ? "bg-surface-low text-primary font-semibold"
+                        : "text-on-surface-variant hover:bg-surface-low hover:text-on-surface font-medium"
+                    }`}
+                  >
+                    <span
+                      className={`material-symbols-outlined text-[20px] ${
+                        isDashboardActive ? "material-symbols-filled text-primary" : ""
+                      }`}
+                      aria-hidden="true"
+                    >
+                      dashboard
+                    </span>
+                    <span>Dashboard</span>
+                  </button>
+                </div>
 
-                {/* Grupos Numerados em Linha do Tempo */}
-                <div className="space-y-4 pt-1">
+                {/* Numbered Groups with Subtle Connector Rail */}
+                <div className="space-y-4">
                   {ADMIN_GROUPS.map((group) => {
                     const groupActive = group.items.some((i) => i.key === activeKey);
                     return (
                       <div key={group.id} className="space-y-1.5">
-                        {/* Cabeçalho do Grupo com Círculo Numerado */}
-                        <div className="flex items-center gap-2.5 px-1">
+                        <div className="flex items-center gap-2 px-1">
                           <span
-                            className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 border transition-colors ${
+                            className={`w-[18px] h-[18px] rounded-full text-[10px] font-semibold flex items-center justify-center shrink-0 border transition-colors ${
                               groupActive
-                                ? "border-[#E2B042] text-[#E2B042] bg-[#E2B042]/15"
-                                : "border-gray-600/80 text-gray-400 bg-[#111622]"
+                                ? "border-primary text-primary bg-surface-low"
+                                : "border-outline-variant text-outline bg-surface"
                             }`}
                           >
                             {group.step}
                           </span>
                           <span
-                            className={`text-[10px] font-bold uppercase tracking-[0.14em] ${
-                              groupActive ? "text-[#E2B042]" : "text-gray-400"
+                            className={`text-[11px] font-semibold uppercase tracking-[0.06em] ${
+                              groupActive ? "text-primary" : "text-on-surface-variant"
                             }`}
                           >
                             {group.title}
                           </span>
                         </div>
 
-                        {/* Subitens com Linha Vertical Conectora */}
                         <div
-                          className={`ml-[13px] pl-3.5 space-y-1 border-l ${
+                          className={`ml-[12px] pl-2.5 space-y-0.5 border-l ${
                             group.dashedRail ? "border-dashed" : "border-solid"
-                          } ${groupActive ? "border-[#E2B042]/45" : "border-gray-800"}`}
+                          } ${groupActive ? "border-primary/40" : "border-outline-variant"}`}
                         >
                           {group.items.map((item) => {
                             const isActive = activeKey === item.key;
+                            const showNumericBadge =
+                              item.key === "financeiro" && pendingFinanceCount > 0;
                             return (
                               <button
                                 key={item.key}
                                 type="button"
                                 onClick={() => handleItemClick(item)}
-                                className={`w-full text-left px-3 py-2 rounded-lg text-xs transition-all duration-200 flex items-center justify-between gap-2 cursor-pointer group ${
+                                aria-current={isActive ? "page" : undefined}
+                                className={`w-full text-left px-2.5 py-2 rounded-lg text-[13px] transition-colors duration-150 flex items-center justify-between gap-2 cursor-pointer ${
                                   isActive
-                                    ? "bg-[#E2B042] text-[#111622] font-bold shadow-[0_0_14px_rgba(226,176,66,0.28)]"
-                                    : "text-gray-300 hover:bg-[#111622] hover:text-white font-medium"
+                                    ? "bg-surface-low text-primary font-semibold"
+                                    : "text-on-surface-variant hover:bg-surface-low hover:text-on-surface font-normal"
                                 }`}
                               >
-                                <span className="flex items-center gap-2 min-w-0">
-                                  <span className="text-sm leading-none shrink-0">{item.icon}</span>
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={`material-symbols-outlined text-[19px] shrink-0 ${
+                                      isActive ? "material-symbols-filled text-primary" : ""
+                                    }`}
+                                    aria-hidden="true"
+                                  >
+                                    {item.icon}
+                                  </span>
                                   <span className="leading-snug">{item.label}</span>
                                 </span>
-                                {item.badge && (
+
+                                {showNumericBadge ? (
                                   <span
-                                    className={`px-1.5 py-0.5 text-[9px] font-bold rounded-full shrink-0 ${
-                                      isActive
-                                        ? "bg-[#111622]/20 text-[#111622]"
-                                        : "bg-[#E2B042]/15 text-[#E2B042] border border-[#E2B042]/35 group-hover:bg-[#E2B042] group-hover:text-[#111622]"
-                                    }`}
+                                    role="status"
+                                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold tabular-nums shrink-0"
                                   >
+                                    {pendingFinanceCount}
+                                  </span>
+                                ) : item.badge ? (
+                                  <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-semibold shrink-0">
                                     {item.badge}
                                   </span>
-                                )}
+                                ) : null}
                               </button>
                             );
                           })}
@@ -281,8 +323,11 @@ export function PortalSidebar({
                 </div>
               </>
             ) : (
-              /* Menu Simplificado do Criador */
-              <div className="space-y-1.5">
+              /* Simplified Creator Navigation */
+              <div className="space-y-1">
+                <span className="px-2.5 block text-[11px] font-semibold uppercase tracking-[0.06em] text-on-surface-variant mb-2">
+                  Espaço do Criador
+                </span>
                 {CREATOR_ITEMS.map((item) => {
                   const isActive = activeKey === item.key;
                   return (
@@ -290,24 +335,26 @@ export function PortalSidebar({
                       key={item.key}
                       type="button"
                       onClick={() => handleItemClick(item)}
-                      className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 flex items-center justify-between gap-2 cursor-pointer ${
+                      aria-current={isActive ? "page" : undefined}
+                      className={`w-full text-left px-3 py-2.5 rounded-lg text-[13px] transition-colors duration-150 flex items-center justify-between gap-2 cursor-pointer ${
                         isActive
-                          ? "bg-[#E2B042] text-[#111622] font-bold shadow-[0_0_15px_rgba(226,176,66,0.3)]"
-                          : "text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20"
+                          ? "bg-surface-low text-primary font-semibold"
+                          : "text-on-surface-variant hover:bg-surface-low hover:text-on-surface font-medium"
                       }`}
                     >
-                      <span className="flex items-center gap-2">
-                        <span>{item.icon}</span>
+                      <span className="flex items-center gap-2.5">
+                        <span
+                          className={`material-symbols-outlined text-[20px] ${
+                            isActive ? "material-symbols-filled text-primary" : ""
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {item.icon}
+                        </span>
                         <span>{item.label}</span>
                       </span>
                       {item.badge && (
-                        <span
-                          className={`px-1.5 py-0.5 text-[9px] font-bold rounded-full ${
-                            isActive
-                              ? "bg-[#111622]/20 text-[#111622]"
-                              : "bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40"
-                          }`}
-                        >
+                        <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-semibold">
                           {item.badge}
                         </span>
                       )}
@@ -319,25 +366,38 @@ export function PortalSidebar({
           </nav>
         </div>
 
-        {/* Rodapé: Tema + Usuário + Sair */}
-        <div className="p-3.5 border-t border-gray-800 bg-[#111622]/50 space-y-2.5 shrink-0">
+        {/* Clean Stitch Footer */}
+        <div className="p-3 border-t border-outline-variant bg-surface-card space-y-2.5 shrink-0">
           <ThemeToggle variant="sidebar" />
-          <div className="flex flex-col gap-1.5 pt-0.5">
-            {userEmail && (
-              <span className="text-[10px] text-gray-400 font-mono truncate" title={userEmail}>
-                👤 {userEmail}
-              </span>
-            )}
-            <span className="text-[9px] text-[#E2B042] font-semibold uppercase tracking-wider">
-              Função: {userRole === "admin" ? "Administrador" : "Criador"}
-            </span>
+
+          <div className="flex items-center justify-between gap-2 px-1 pt-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant text-xs font-semibold shrink-0">
+                {initials}
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-on-surface truncate">
+                  {userRole === "admin" ? "Administração" : "Criador Parceiro"}
+                </span>
+                <span
+                  className="text-[11px] text-on-surface-variant truncate"
+                  title={userEmail || "Condomínio Egrégora"}
+                >
+                  {userEmail || "Condomínio Egrégora"}
+                </span>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={handleLogoutClick}
-              className="mt-1 w-full text-center px-3 py-2 rounded-lg text-xs font-semibold bg-red-950/40 text-red-400 hover:text-red-300 border border-red-900/50 hover:bg-red-900/30 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+              title="Sair do Portal"
+              aria-label="Sair do Portal"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/60 transition-colors duration-150 cursor-pointer shrink-0"
             >
-              <span>🚪</span>
-              <span>Sair</span>
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                logout
+              </span>
             </button>
           </div>
         </div>
@@ -346,7 +406,7 @@ export function PortalSidebar({
       {/* Mobile Overlay Backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
           onClick={() => setMobileOpen(false)}
         />
       )}

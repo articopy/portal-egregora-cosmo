@@ -1,22 +1,30 @@
 import type { Metadata } from "next";
-import { Josefin_Sans, Inter } from "next/font/google";
+import { Wix_Madefor_Display, Instrument_Sans, Source_Code_Pro } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/context/ThemeContext";
 
-const josefinSans = Josefin_Sans({
-  variable: "--font-josefin-sans",
+const wixMadeforDisplay = Wix_Madefor_Display({
+  variable: "--font-display",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+  weight: ["500", "600", "700"],
 });
 
-const inter = Inter({
-  variable: "--font-inter",
+const instrumentSans = Instrument_Sans({
+  variable: "--font-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+});
+
+const sourceCodePro = Source_Code_Pro({
+  variable: "--font-mono",
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
   title: "Portal Egrégora | Cosmo Alma TV",
-  description: "Sistema de Gestão de Condôminos (CMS) - Cosmo Alma TV. Onboarding de criadores, divisão de receitas 70/30 e integração com Asaas e YouTube API.",
+  description:
+    "Sistema de Gestão do Condomínio Audiovisual Cosmo Alma TV — Operação, Financeiro, Linha de Produção e Agentes IA.",
 };
 
 export default function RootLayout({
@@ -27,26 +35,30 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`dark ${josefinSans.variable} ${inter.variable} h-full antialiased`}
-      data-theme="dark"
+      className={`light ${wixMadeforDisplay.variable} ${instrumentSans.variable} ${sourceCodePro.variable} h-full antialiased`}
+      data-theme="light"
       suppressHydrationWarning
     >
       <head>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+          rel="stylesheet"
+        />
         <script
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
                 try {
-                  var storedTheme = localStorage.getItem('egregora-theme');
-                  var theme = storedTheme === 'light' ? 'light' : 'dark';
-                  if (theme === 'light') {
-                    document.documentElement.classList.remove('dark');
-                    document.documentElement.classList.add('light');
-                    document.documentElement.setAttribute('data-theme', 'light');
-                  } else {
+                  var storedTheme = localStorage.getItem('egregora-theme-v2');
+                  var theme = storedTheme === 'dark' ? 'dark' : 'light';
+                  if (theme === 'dark') {
                     document.documentElement.classList.remove('light');
                     document.documentElement.classList.add('dark');
                     document.documentElement.setAttribute('data-theme', 'dark');
+                  } else {
+                    document.documentElement.classList.remove('dark');
+                    document.documentElement.classList.add('light');
+                    document.documentElement.setAttribute('data-theme', 'light');
                   }
                 } catch (e) {}
               })();
@@ -55,12 +67,9 @@ export default function RootLayout({
         />
         <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
       </head>
-      <body className="min-h-full flex flex-col bg-background text-foreground selection:bg-[#E2B042] selection:text-black">
-        <ThemeProvider>
-          {children}
-        </ThemeProvider>
+      <body className="min-h-full flex flex-col bg-surface text-on-surface font-sans antialiased selection:bg-[#0035B9] selection:text-white">
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );
 }
-

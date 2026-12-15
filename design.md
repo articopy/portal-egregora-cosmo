@@ -68,21 +68,26 @@ O Portal Egrégora opera como um **monólito modular full-stack em Next.js 16.5 
 
 ---
 
-## 2. Identidade Visual & Design System (Mística Corporativa)
+## 2. Identidade Visual & Design System (Portal Egrégora — Stitch Light-First + Ouro Cosmo)
 
-Inspirada nas logomarcas oficiais da **Cosmo Alma TV** (nebulosas, geometria sagrada e contraste dourado metálico), com suporte adicional a tema claro via `ThemeToggle` / `ThemeContext`:
+Design System minimalista corporativo (*light-mode* como padrão via `ThemeContext` / `egregora-theme-v2`, com alternância completa para modo escuro `#11131B` pelo `ThemeToggle`):
 
-### Paleta Dark Mode Padrão
-- **Background Primário (Deep Space):** `#111622`
-- **Superfícies / Cards (Nebula Mist):** `#1A1D29`
-- **Texto Primário (Stellar White):** `#FFFFFF`
-- **Destaque Primário (Ouro Místico):** `#E2B042` / `#D69E2E` (CTAs, status ativos, badges)
-- **Sucesso / Adimplência:** `#38A169` (Verde Esmeralda)
-- **Alerta / Inadimplência / Bloqueio:** `#E53E3E` (Vermelho Rubi)
+### Paleta Padrão (Light Mode)
+- **Canvas Principal (`--surface`):** `#F8F9FC`
+- **Superfícies / Cards (`--surface-card`):** `#FFFFFF` com borda fina `1px solid #D8DAE8` (`--outline-variant`) e realce tonal `#F3F2FE` (`--surface-low`)
+- **Texto Primário (`--on-surface`):** `#1A1B23` • Secundário (`--on-surface-variant`): `#444655`
+- **Navegação Ativa & Links (`--primary`):** Azul Safira `#0035B9` (hover `#254EDB`)
+- **Botões CTA Primários (`--cta`):** Ouro Cosmo Alma TV `#E2B042` (hover `#D69E2E`, texto `#111622`)
+- **Status Semânticos:** Sucesso `#15803D` (`#DCFCE7`), Atenção `#A16207` (`#FEF9C3`), Erro `#BA1A1A` (`#FFDAD6`)
 
-### Tipografia
-- **Títulos:** `Josefin Sans` (carregada via `next/font/google`)
-- **Corpo e Controles:** `Inter`
+### Tipografia & Ícones
+- **Títulos & KPIs:** `Wix Madefor Display` (`--font-display`, com `tabular-nums`)
+- **Corpo, Navegação & Tabelas:** `Instrument Sans` (`--font-sans`)
+- **Dados Técnicos, Datas & Tokens:** `Source Code Pro` (`--font-mono`)
+- **Iconografia:** `Material Symbols Outlined`
+
+### Navegação Unificada (`src/components/PortalSidebar.tsx`)
+- Menu lateral compartilhado por todas as telas com grupos numerados (`Dashboard`, `① Gestão`, `② Linha de Produção`, `③ Monetização`, `⚡ Automações & IA`) e *progressive disclosure* por abas no Dashboard (`Operação & Financeiro` / `Sistema & APIs`) e no Financeiro (`Conciliação & Extrato` / `DRE & Adimplência` / `Lançamento Manual`).
 
 ---
 
@@ -92,10 +97,11 @@ Inspirada nas logomarcas oficiais da **Cosmo Alma TV** (nebulosas, geometria sag
 | :--- | :--- | :--- |
 | `/login` | Público | Login de gestão (e-mail + senha) e login de criador (Magic Link por e-mail). |
 | `/onboarding` (`[[...tab]]`) | Público c/ convite | Formulário de inscrição, Turnstile, geração de contrato e disparo Assinafy. |
-| `/admin` (`[[...tab]]`) | `admin` / `producao` | Gestão de condôminos, status, convites, configurações globais, cron YouTube, logs e DNA editorial. |
-| `/financeiro` (`[[...tab]]`) | `admin` | Caixa, categorias, saldo/sincronização Asaas, migração PJ e fechamento mensal 70/30. |
+| `/admin` (`[[...tab]]`) | `admin` / `producao` | Dashboard executivo (`Operação & Financeiro` + `Sistema & APIs`): KPIs, YouTube, condôminos, CRON, testes de API, fechamento 70/30 e logs. |
+| `/convites` (`[[...tab]]`) | `admin` | Gerenciador dedicado de links de convite com token único e expiração. |
+| `/financeiro` (`[[...tab]]`) | `admin` | Controle financeiro em 3 abas (`Conciliação & Extrato`, `DRE & Adimplência`, `Lançamento Manual`), saldo Asaas, categorias e PDF dos sócios. |
 | `/creator` (`[[...tab]]`) | `creator` / `admin` | Painel do criador: status, PIX, assiduidade, **Evolução Cósmica + Mentor Academia Cosmo (Skill 6)**, extrato e **Estúdio de Pautas V2** (`EstudioPautasV2.tsx` — Kanban espelhado + Skill 3). |
-| `/gestao-pautas` | `admin` / `producao` | Gestão de Pautas V2 (Calendário Mensal 4×4, Kanban 4 colunas, Envio E-mail/WhatsApp), **Central de Agentes & YouTube OAuth 2.0 (Skill 5)** e Telemetria IA (`agent_runs`). |
+| `/gestao-pautas` | `admin` / `producao` | Gestão de Pautas V2 (Calendário Mensal 4×4, Kanban 4 colunas, Envio E-mail/WhatsApp), **Central de IA e Briefing Executivo dos Sócios (Skill 5 + YouTube OAuth 2.0)** e Telemetria IA (`agent_runs`). |
 | `/treinamentos` | Autenticado | Academia Cosmo (LMS): módulos, aulas, anexos protegidos, progresso e comentários. |
 | `/gestao-editores/[[...tab]]` | `admin` / `producao` | Cadastro de editores, Kanban de demandas de edição e fechamento financeiro de editores. |
 | `/gestao-loja/[[...tab]]` | `admin` | Projeção financeira 12m e premissas da loja POD (WooCommerce + Dimona). |
