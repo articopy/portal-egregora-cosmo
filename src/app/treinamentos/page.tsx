@@ -927,7 +927,7 @@ export default function TreinamentosPage() {
           {featuredLesson && (
             <section
               className={styles.heroBanner}
-              style={{ backgroundImage: `url(${getThumbnailUrl(featuredLesson)})` }}
+              style={{ backgroundImage: `url("${getThumbnailUrl(featuredLesson)}")` }}
             >
               <div className={styles.heroOverlay} />
               <div className={styles.heroContent}>
@@ -1040,6 +1040,7 @@ export default function TreinamentosPage() {
                               <img
                                 src={getThumbnailUrl(aula)}
                                 alt={aula.titulo}
+                                referrerPolicy="no-referrer"
                                 className={styles.cardThumb}
                               />
                               <span className={styles.cardProviderBadge}>
@@ -1346,6 +1347,7 @@ export default function TreinamentosPage() {
                         <img
                           src={getThumbnailUrl(aula)}
                           alt={aula.titulo}
+                          referrerPolicy="no-referrer"
                           className={styles.playlistItemThumb}
                         />
                         <div style={{ flex: 1, minWidth: 0 }}>

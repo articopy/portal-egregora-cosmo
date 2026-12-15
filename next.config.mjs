@@ -4,7 +4,7 @@ const cspDirectives = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https://i.ytimg.com https://img.youtube.com https://yt3.ggpht.com https://images.unsplash.com https://vumbnail.com https://i.vimeocdn.com",
+  "img-src 'self' data: blob: https://i.ytimg.com https://img.youtube.com https://yt3.ggpht.com https://*.ggpht.com https://*.googleusercontent.com https://drive.google.com https://images.unsplash.com https://vumbnail.com https://i.vimeocdn.com",
   "frame-src 'self' https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
   "connect-src 'self' https://challenges.cloudflare.com https://viacep.com.br",
   "object-src 'none'",
