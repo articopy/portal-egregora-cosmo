@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { ClientAuthUser, fetchCurrentUser, logoutCurrentUser } from "@/lib/client-auth";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { EstudioPautasV2 } from "@/components/EstudioPautasV2";
+import { PortalSidebar, PortalNavKey } from "@/components/PortalSidebar";
 
 // Types
 interface Condomino {
@@ -79,12 +80,12 @@ const DEFAULT_CONDOMINOS: Condomino[] = [
 
 export default function EgrégoraCMS() {
   const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
-  const [activeTab, setActiveTabState] = useState<"onboarding" | "admin" | "creator" | "financeiro">("onboarding");
+  const [activeTab, setActiveTabState] = useState<"onboarding" | "admin" | "convites" | "creator" | "financeiro">("onboarding");
   const pathname = usePathname();
   const routerNav = useRouter();
-  // Cada aba possui sua própria URL (/onboarding, /admin, /financeiro, /creator).
+  // Cada aba possui sua própria URL (/onboarding, /admin, /convites, /financeiro, /creator).
   // A página é um catch-all, então trocar de aba não remonta o componente.
-  const setActiveTab = (tab: "onboarding" | "admin" | "creator" | "financeiro") => {
+  const setActiveTab = (tab: "onboarding" | "admin" | "convites" | "creator" | "financeiro") => {
     setActiveTabState(tab);
     if (typeof window !== "undefined") {
       const cur = window.location.pathname.split("/").filter(Boolean)[0];
@@ -102,7 +103,7 @@ export default function EgrégoraCMS() {
   // Botão voltar/avançar do navegador: URL -> aba
   useEffect(() => {
     const [seg, sub] = (pathname || "").split("/").filter(Boolean);
-    if (seg === "onboarding" || seg === "admin" || seg === "creator" || seg === "financeiro") {
+    if (seg === "onboarding" || seg === "admin" || seg === "convites" || seg === "creator" || seg === "financeiro") {
       setActiveTabState(seg);
     }
     if (seg === "creator" && (sub === "gerais" || sub === "cosmica" || sub === "roteiros" || sub === "onboarding")) {
@@ -174,6 +175,9 @@ export default function EgrégoraCMS() {
     if (activeTab === "financeiro" && userRole === "admin") {
       fetchTransacoes();
       fetchAsaasBalance();
+    }
+    if (activeTab === "convites" && userRole === "admin") {
+      fetchConvites();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, userRole]);
@@ -1156,14 +1160,14 @@ export default function EgrégoraCMS() {
       setUserRole("admin");
       fetchConvites();
       
-      let initialTab: "onboarding" | "admin" | "creator" | "financeiro" = "admin";
+      let initialTab: "onboarding" | "admin" | "convites" | "creator" | "financeiro" = "admin";
       if (typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
         const tab = params.get("tab");
         const seg = window.location.pathname.split("/").filter(Boolean)[0];
-        if (seg === "admin" || seg === "creator" || seg === "onboarding" || seg === "financeiro") {
+        if (seg === "admin" || seg === "convites" || seg === "creator" || seg === "onboarding" || seg === "financeiro") {
           initialTab = seg;
-        } else if (tab === "admin" || tab === "creator" || tab === "onboarding") {
+        } else if (tab === "admin" || tab === "convites" || tab === "creator" || tab === "onboarding" || tab === "financeiro") {
           initialTab = tab as any;
         }
       }
@@ -1913,220 +1917,44 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
           </nav>
         </header>
       ) : (
-        <>
-          {/* Mobile Top Bar */}
-          <header className="md:hidden border-b border-[#E2B042]/20 py-3 px-4 flex justify-between items-center bg-[#1A1D29]/90 sticky top-0 z-50 w-full shrink-0 print:hidden">
-            <div className="flex items-center gap-2">
-              <img src="/logo.png" alt="Logo" className="h-8 w-8 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622]" />
-              <div>
-                <h1 className="text-sm font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-slate-900 dark:from-white via-[#B28212] dark:via-[#E2B042] to-purple-800 dark:to-purple-400 font-[family-name:var(--font-josefin-sans)]">
-                  COSMO ALMA TV
-                </h1>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <ThemeToggle variant="icon" />
-              <button
-                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="text-gray-300 hover:text-white p-1 focus:outline-none"
-              >
-                {isMobileMenuOpen ? (
-                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                ) : (
-                  <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                  </svg>
-                )}
-              </button>
-            </div>
-          </header>
-
-          {/* Sidebar Nav - Desktop (Persistent) & Mobile (Drawer) */}
-          <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#1A1D29]/95 border-r border-[#E2B042]/20 flex flex-col justify-between transition-transform duration-300 md:translate-x-0 md:static md:h-screen shrink-0 print:hidden ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}>
-            <div>
-              {/* Logo Branding */}
-              <div className="flex items-center gap-3 py-6 px-6 border-b border-gray-800">
-                <img
-                  src="/logo.png"
-                  alt="Cosmo Alma TV Logo"
-                  className="h-10 w-10 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622] mystic-glow"
-                />
-                <div>
-                  <h1 className="text-md font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-slate-900 dark:from-white via-[#B28212] dark:via-[#E2B042] to-purple-800 dark:to-purple-400 font-[family-name:var(--font-josefin-sans)]">
-                    COSMO ALMA TV
-                  </h1>
-                  <p className="text-[9px] uppercase tracking-[0.2em] text-[#E2B042]">Portal Egrégora CMS</p>
-                </div>
-              </div>
-
-              {/* Navigation Links */}
-              <nav className="p-4 flex flex-col gap-2">
-                {/* Onboarding tab */}
-                {userRole === "admin" && (
-                  <button
-                    onClick={() => { setActiveTab("onboarding"); setIsOnboardingCompleted(false); setIsMobileMenuOpen(false); }}
-                    className={`w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer ${
-                      activeTab === "onboarding"
-                        ? "bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)]"
-                        : "text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
-                    }`}
-                  >
-                    <span>🌌</span> ONBOARDING PÚBLICO
-                  </button>
-                )}
-
-                {/* Admin tab */}
-                {userRole === "admin" && (
-                  <button
-                    onClick={() => { setActiveTab("admin"); setIsMobileMenuOpen(false); }}
-                    className={`w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer ${
-                      activeTab === "admin"
-                        ? "bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)]"
-                        : "text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
-                    }`}
-                  >
-                    <span>📊</span> PAINEL GESTÃO (ADMIN)
-                  </button>
-                )}
-                {/* Financeiro tab */}
-                {userRole === "admin" && (
-                  <button
-                    onClick={() => { setActiveTab("financeiro"); setIsMobileMenuOpen(false); fetchTransacoes(); fetchAsaasBalance(); }}
-                    className={`w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer ${
-                      activeTab === "financeiro"
-                        ? "bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)]"
-                        : "text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
-                    }`}
-                  >
-                    <span>💰</span> CONTROLE FINANCEIRO
-                  </button>
-                )}
-
-
-                {/* Creator tab */}
-                {(userRole === "admin" || userRole === "creator") && (
-                  <button
-                    onClick={() => {
-                      setActiveTab("creator");
-                      setIsMobileMenuOpen(false);
-                      if (userRole === "creator" && associatedCreator) {
-                        setSelectedCreatorId(associatedCreator.id);
-                      } else if (!selectedCreatorId && condominos.length > 0) {
-                        setSelectedCreatorId(condominos[0].id);
-                      }
-                    }}
-                    className={`w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer ${
-                      activeTab === "creator"
-                        ? "bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)]"
-                        : "text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
-                    }`}
-                  >
-                    <span>🧘</span> ÁREA DO CRIADOR
-                  </button>
-                )}
-
-                {/* Academia Cosmo / Treinamentos (Acesso Geral) */}
-                {(userRole === "admin" || userRole === "creator") && (
-                  <button
-                    onClick={() => { router.push('/treinamentos'); setIsMobileMenuOpen(false); }}
-                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center justify-between gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20 group"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span>🎬</span> ACADEMIA COSMO
-                    </div>
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40 rounded-full group-hover:bg-[#E2B042] group-hover:text-black transition-colors">
-                      AULAS
-                    </span>
-                  </button>
-                )}
-
-                {/* Gestão de Pautas IA V2 tab */}
-                {userRole === "admin" && (
-                  <button
-                    onClick={() => { router.push('/gestao-pautas'); setIsMobileMenuOpen(false); }}
-                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center justify-between gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20 group"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span>🧠</span> GESTÃO DE PAUTAS IA
-                    </div>
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40 rounded-full group-hover:bg-[#E2B042] group-hover:text-black transition-colors">
-                      V2
-                    </span>
-                  </button>
-                )}
-
-                {/* Otimizador tab */}
-                {userRole === "admin" && (
-                  <button
-                    onClick={() => { router.push('/otimizador-youtube'); setIsMobileMenuOpen(false); }}
-                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-purple-500/20"
-                  >
-                    <span>✂️</span> OTIMIZADOR YOUTUBE
-                  </button>
-                )}
-
-                {/* Gestão de Editores tab */}
-                {userRole === "admin" && (
-                  <button
-                    onClick={() => { router.push('/gestao-editores'); setIsMobileMenuOpen(false); }}
-                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center justify-between gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20 group"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span>🎬</span> GESTÃO DE EDITORES
-                    </div>
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40 rounded-full group-hover:bg-[#E2B042] group-hover:text-black transition-colors">
-                      ROTA 2
-                    </span>
-                  </button>
-                )}
-
-                {/* Gestão da Loja tab */}
-                {userRole === "admin" && (
-                  <button
-                    onClick={() => { router.push('/gestao-loja'); setIsMobileMenuOpen(false); }}
-                    className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center justify-between gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20 group"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span>🛍️</span> GESTÃO DA LOJA
-                    </div>
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40 rounded-full group-hover:bg-[#E2B042] group-hover:text-black transition-colors">
-                      POD
-                    </span>
-                  </button>
-                )}
-              </nav>
-            </div>
-
-            {/* User Info / Log out at bottom */}
-            <div className="p-4 border-t border-gray-800 bg-[#111622]/40 space-y-3">
-              <ThemeToggle variant="sidebar" />
-              <div className="flex flex-col gap-2">
-                <span className="text-[10px] text-gray-400 font-mono truncate" title={currentUser.email}>
-                  👤 {currentUser.email}
-                </span>
-                <span className="text-[9px] text-[#E2B042] font-semibold uppercase tracking-wider">
-                  Função: {userRole === "admin" ? "Administrador" : "Criador"}
-                </span>
-                <button
-                  onClick={handleLogout}
-                  className="mt-2 w-full text-center px-3 py-2 rounded-lg text-xs font-semibold bg-red-950/40 text-red-400 hover:text-red-300 border border-red-900/50 hover:bg-red-900/30 transition-all cursor-pointer flex items-center justify-center gap-1"
-                >
-                  🚪 SAIR
-                </button>
-              </div>
-            </div>
-          </aside>
-
-          {/* Overlay to close mobile menu */}
-          {isMobileMenuOpen && (
-            <div
-              className="fixed inset-0 z-30 bg-black/60 md:hidden"
-              onClick={() => setIsMobileMenuOpen(false)}
-            />
-          )}
-        </>
+        <PortalSidebar
+          activeKey={activeTab as PortalNavKey}
+          userRole={userRole === "admin" ? "admin" : "creator"}
+          userEmail={currentUser?.email}
+          onLogout={handleLogout}
+          onNavigate={(key) => {
+            if (key === "onboarding") {
+              setActiveTab("onboarding");
+              setIsOnboardingCompleted(false);
+              return true;
+            }
+            if (key === "admin") {
+              setActiveTab("admin");
+              return true;
+            }
+            if (key === "convites") {
+              setActiveTab("convites");
+              fetchConvites();
+              return true;
+            }
+            if (key === "financeiro") {
+              setActiveTab("financeiro");
+              fetchTransacoes();
+              fetchAsaasBalance();
+              return true;
+            }
+            if (key === "creator") {
+              setActiveTab("creator");
+              if (userRole === "creator" && associatedCreator) {
+                setSelectedCreatorId(associatedCreator.id);
+              } else if (!selectedCreatorId && condominos.length > 0) {
+                setSelectedCreatorId(condominos[0].id);
+              }
+              return true;
+            }
+            return false;
+          }}
+        />
       )}
 
       {/* Main Content Area */}
@@ -3424,8 +3252,23 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
             </div>
 
+          </div>
+        )}
+
+        {/* Tab 2b: Gerenciador de Convites de Onboarding (Rota dedicada /convites) */}
+        {mounted && activeTab === "convites" && currentUser && userRole === "admin" && (
+          <div className="space-y-6 animate-fadeIn">
+            <div className="border-b border-gray-800 pb-4">
+              <h2 className="text-xl font-bold text-[#E2B042] tracking-wider uppercase font-[family-name:var(--font-josefin-sans)] flex items-center gap-2">
+                <span>🎟️</span> Gerenciador de Convites
+              </h2>
+              <p className="text-xs text-gray-400 mt-1">
+                Emita, copie e revogue links seguros com token único para entrada de novos criadores no condomínio.
+              </p>
+            </div>
+
             {/* Gerenciador de Convites de Onboarding (Admin) */}
-            <div className="bg-[#1A1D29] border border-purple-500/30 p-6 rounded-xl mystic-glow mt-8 space-y-6">
+            <div className="bg-[#1A1D29] border border-purple-500/30 p-6 rounded-xl mystic-glow space-y-6">
               <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-gray-800 pb-4">
                 <div>
                   <h3 className="text-base font-bold text-[#E2B042] uppercase tracking-wider font-[family-name:var(--font-josefin-sans)] flex items-center gap-2">
@@ -3616,95 +3459,6 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </table>
               </div>
             </div>
-
-            {/* Configurações Globais do Portal (Admin settings) */}
-            <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow mt-8">
-              <h3 className="text-base font-bold text-[#E2B042] uppercase tracking-wider font-[family-name:var(--font-josefin-sans)] mb-4">
-                ⚙️ Configurações Globais do Onboarding (Criadores)
-              </h3>
-              <form onSubmit={handleSaveConfigs} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
-                      Link de Convite do WhatsApp
-                    </label>
-                    <input
-                      type="url"
-                      required
-                      placeholder="https://chat.whatsapp.com/..."
-                      value={editConfigs.whatsapp_link}
-                      onChange={e => setEditConfigs({ ...editConfigs, whatsapp_link: e.target.value })}
-                      className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
-                      Link do Vídeo do YouTube (Boas-Vindas)
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="https://www.youtube.com/watch?v=..."
-                      value={editConfigs.onboarding_video_url}
-                      onChange={e => setEditConfigs({ ...editConfigs, onboarding_video_url: e.target.value })}
-                      className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
-                      ID do Canal Cosmo Alma TV (YouTube)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Ex: UC..."
-                      value={editConfigs.youtube_channel_id}
-                      onChange={e => setEditConfigs({ ...editConfigs, youtube_channel_id: e.target.value })}
-                      className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
-                      Diretrizes e Rotina de Produção
-                    </label>
-                    <textarea
-                      rows={4}
-                      required
-                      placeholder="Explicite as diretrizes de produção de vídeo (uma por linha)..."
-                      value={editConfigs.production_guidelines}
-                      onChange={e => setEditConfigs({ ...editConfigs, production_guidelines: e.target.value })}
-                      className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors font-mono leading-relaxed"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">
-                      Informações de Contato / Suporte
-                    </label>
-                    <textarea
-                      rows={4}
-                      required
-                      placeholder="Indique os contatos de suporte de forma clara..."
-                      value={editConfigs.support_contact}
-                      onChange={e => setEditConfigs({ ...editConfigs, support_contact: e.target.value })}
-                      className="w-full bg-[#111622] border border-gray-800 rounded-lg p-2.5 text-xs focus:border-[#E2B042] focus:outline-none text-white transition-colors font-mono leading-relaxed"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <button
-                    type="submit"
-                    disabled={isSavingConfigs}
-                    className="px-6 py-2.5 bg-[#E2B042] hover:bg-[#D69E2E] disabled:bg-gray-800 text-black font-bold rounded-lg text-xs tracking-wider uppercase transition-all shadow-[0_4px_12px_rgba(226,176,66,0.15)] cursor-pointer"
-                  >
-                    {isSavingConfigs ? "Salvando..." : "💾 Salvar Configurações Globais"}
-                  </button>
-                </div>
-              </form>
-            </div>
-
           </div>
         )}
 

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PortalSidebar } from "@/components/PortalSidebar";
 import { fetchCurrentUser } from "@/lib/client-auth";
 
 type LojaTab = "projecao" | "premissas";
@@ -311,7 +312,13 @@ export default function GestaoLojaPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-gray-100 flex flex-col selection:bg-[#E2B042] selection:text-black">
+    <div className="min-h-screen bg-[#0B0E14] text-gray-100 flex flex-col md:flex-row selection:bg-[#E2B042] selection:text-black">
+      <PortalSidebar
+        activeKey="gestao-loja"
+        userRole="admin"
+        userEmail={currentUser?.email}
+      />
+      <div className="flex-1 min-w-0 md:h-screen md:overflow-y-auto flex flex-col">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 bg-[#1A1D29] border border-[#E2B042] text-[#E2B042] px-5 py-3 rounded-xl shadow-[0_4px_20px_rgba(0,0,0,0.6)] flex items-center gap-3 animate-fade-in text-sm font-medium">
@@ -321,15 +328,8 @@ export default function GestaoLojaPage() {
       )}
 
       {/* Header Superior */}
-      <header className="border-b border-[#2D3142] bg-[#111622]/90 backdrop-blur sticky top-0 z-30 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <header className="border-b border-[#2D3142] bg-[#111622]/90 backdrop-blur sticky top-0 z-20 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <button
-            onClick={() => router.push("/")}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-300 hover:text-white bg-[#1A1D29] hover:bg-[#222736] border border-[#2D3142] transition-all cursor-pointer flex items-center gap-1.5"
-          >
-            ← Painel Geral
-          </button>
-          <div className="h-5 w-[1px] bg-[#2D3142]" />
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xl">🛍️</span>
@@ -802,6 +802,7 @@ export default function GestaoLojaPage() {
         )}
 
       </main>
+      </div>
     </div>
   );
 }

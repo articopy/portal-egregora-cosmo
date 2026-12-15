@@ -5,6 +5,7 @@ import { fetchCurrentUser, logoutCurrentUser } from '@/lib/client-auth';
 import { useRouter } from 'next/navigation';
 import styles from './otimizador.module.css';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { PortalSidebar } from '@/components/PortalSidebar';
 
 interface CreatorDna {
   nome_programa?: string;
@@ -1100,106 +1101,11 @@ ${processedText}`;
 
   return (
     <div className="min-h-screen bg-[#111622] nebula-gradient flex flex-col md:flex-row font-sans text-gray-100">
-      {/* Mobile Top Bar */}
-      <header className="md:hidden border-b border-[#E2B042]/20 py-3 px-4 flex justify-between items-center bg-[#1A1D29]/90 sticky top-0 z-50 w-full shrink-0">
-        <div className="flex items-center gap-2">
-          <img src="/logo.png" alt="Logo" className="h-8 w-8 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622]" />
-          <div>
-            <h1 className="text-sm font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
-              COSMO ALMA TV
-            </h1>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <ThemeToggle variant="icon" />
-          <button
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            className="text-gray-300 hover:text-white p-1 focus:outline-none"
-          >
-            {isMobileMenuOpen ? (
-              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            ) : (
-              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            )}
-          </button>
-        </div>
-      </header>
-
-      {/* Sidebar Nav */}
-      <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#1A1D29]/95 border-r border-[#E2B042]/20 flex flex-col justify-between transition-transform duration-300 md:translate-x-0 md:static md:h-screen shrink-0 ${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}>
-        <div>
-          <div className="flex items-center gap-3 py-6 px-6 border-b border-gray-800">
-            <img
-              src="/logo.png"
-              alt="Cosmo Alma TV Logo"
-              className="h-10 w-10 object-contain rounded-full border border-[#E2B042]/30 p-0.5 bg-[#111622] mystic-glow"
-            />
-            <div>
-              <h1 className="text-md font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-purple-400 font-[family-name:var(--font-josefin-sans)]">
-                COSMO ALMA TV
-              </h1>
-              <p className="text-[9px] uppercase tracking-[0.2em] text-[#E2B042]">Portal Egrégora CMS</p>
-            </div>
-          </div>
-
-          <nav className="p-4 flex flex-col gap-2">
-            <button
-              onClick={() => router.push('/onboarding')}
-              className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
-            >
-              <span>🌌</span> ONBOARDING PÚBLICO
-            </button>
-            <button
-              onClick={() => router.push('/admin')}
-              className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
-            >
-              <span>📊</span> PAINEL GESTÃO (ADMIN)
-            </button>
-            <button
-              onClick={() => router.push('/creator')}
-              className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/10"
-            >
-              <span>🧘</span> ÁREA DO CRIADOR
-            </button>
-            <button
-              onClick={() => router.push('/treinamentos')}
-              className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer text-gray-300 hover:bg-[#111622] hover:text-white border border-transparent hover:border-[#E2B042]/20"
-            >
-              <span>🎬</span> ACADEMIA COSMO
-            </button>
-            <button
-              className="w-full text-left px-4 py-2.5 rounded-lg text-xs font-semibold tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer bg-[#E2B042] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)] font-bold"
-            >
-              <span>⚡</span> CRIADOR DE PARÂMETROS
-            </button>
-          </nav>
-        </div>
-
-        <div className="p-4 border-t border-gray-800 bg-[#111622]/40 space-y-3">
-          <ThemeToggle variant="sidebar" />
-          <div className="flex flex-col gap-2">
-            <span className="text-[10px] text-gray-400 font-mono truncate" title={currentUser?.email}>
-              👤 {currentUser?.email || 'admin@portal.cosmoalmatv.com.br'}
-            </span>
-            <span className="text-[9px] text-[#E2B042] font-semibold uppercase tracking-wider">
-              Função: Administrador
-            </span>
-            <button
-              onClick={async () => {
-                await logoutCurrentUser();
-                router.push('/');
-              }}
-              className="mt-2 w-full text-center px-3 py-2 rounded-lg text-xs font-semibold bg-red-950/40 text-red-400 hover:text-red-300 border border-red-900/50 hover:bg-red-900/30 transition-all cursor-pointer flex items-center justify-center gap-1"
-            >
-              🚪 SAIR
-            </button>
-          </div>
-        </div>
-      </aside>
+      <PortalSidebar
+        activeKey="otimizador-youtube"
+        userRole="admin"
+        userEmail={currentUser?.email}
+      />
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col md:h-screen md:overflow-y-auto p-4 md:p-8">

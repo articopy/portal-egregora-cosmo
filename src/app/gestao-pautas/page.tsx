@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { fetchCurrentUser } from "@/lib/client-auth";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { PortalSidebar } from "@/components/PortalSidebar";
 
 interface CreatorSummary {
   id: string;
@@ -801,23 +802,40 @@ export default function GestaoPautasPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#111622] text-white">
+    <div className="min-h-screen bg-[#111622] text-white flex flex-col md:flex-row">
+      <PortalSidebar
+        activeKey={activeTab === "agentes" ? "agentes" : "gestao-pautas"}
+        userRole="admin"
+        userEmail={adminEmail}
+        onNavigate={(key) => {
+          if (key === "gestao-pautas") {
+            setActiveTab("ciclos");
+            return true;
+          }
+          if (key === "agentes") {
+            setActiveTab("agentes");
+            loadAgentsHub();
+            return true;
+          }
+          return false;
+        }}
+      />
+
+      <div className="flex-1 min-w-0 md:h-screen md:overflow-y-auto">
       {/* Topbar */}
-      <header className="border-b border-gray-800 bg-[#1A1D29]/90 backdrop-blur sticky top-0 z-30">
+      <header className="border-b border-gray-800 bg-[#1A1D29]/90 backdrop-blur sticky top-0 z-20">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <button
-              onClick={() => router.push("/admin")}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#111622] border border-gray-700 hover:border-[#E2B042] text-gray-300 cursor-pointer"
-            >
-              ← Portal Admin
-            </button>
             <div>
               <h1 className="text-lg font-bold text-[#E2B042] tracking-wide">
-                🧠 Gestão de Pautas V2 & Orquestração de Agentes IA
+                {activeTab === "agentes"
+                  ? "🤖 Central de IA e Briefing Executivo dos Sócios"
+                  : "🧠 Gestão de Pautas V2 & Orquestração de Agentes IA"}
               </h1>
               <p className="text-[11px] text-gray-400">
-                Calendário Mensal & Kanban (4 Longos + 12 Shorts) • Anti-duplicidade • Envio E-mail & WhatsApp
+                {activeTab === "agentes"
+                  ? "Briefing Executivo (Skill 5) • YouTube Analytics OAuth 2.0 • Ecossistema das 6 Skills"
+                  : "Calendário Mensal & Kanban (4 Longos + 12 Shorts) • Anti-duplicidade • Envio E-mail & WhatsApp"}
               </p>
             </div>
           </div>
@@ -847,7 +865,7 @@ export default function GestaoPautasPage() {
                   activeTab === "agentes" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300"
                 }`}
               >
-                🤖 Agentes & OAuth
+                🤖 Central de IA & Briefing
               </button>
               <button
                 onClick={() => {
@@ -2577,6 +2595,7 @@ export default function GestaoPautasPage() {
           </form>
         </div>
       )}
+      </div>
     </div>
   );
 }
