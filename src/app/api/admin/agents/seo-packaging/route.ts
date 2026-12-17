@@ -23,15 +23,20 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const pautaId = String(body?.pautaId || "").trim();
-    if (!pautaId) {
-      return NextResponse.json({ detail: "Campo obrigatório: pautaId." }, { status: 400 });
+    const demandaId = String(body?.demandaId || "").trim();
+    if (!pautaId && !demandaId) {
+      return NextResponse.json(
+        { detail: "Campo obrigatório: pautaId ou demandaId." },
+        { status: 400 }
+      );
     }
 
     const transcriptText = body?.transcriptText ? String(body.transcriptText) : null;
     const extraLinksText = body?.extraLinksText ? String(body.extraLinksText) : null;
 
     const result = await runSkill4SeoPackaging({
-      pautaId,
+      pautaId: pautaId || null,
+      demandaId: demandaId || null,
       transcriptText,
       extraLinksText,
     });

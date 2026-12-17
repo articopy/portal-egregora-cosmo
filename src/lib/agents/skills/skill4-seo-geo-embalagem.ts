@@ -17,32 +17,86 @@ export interface Skill4ExecutionResult {
 
 /**
  * Executa a Skill 4 (SEO/GEO & Embalagem YouTube — Uso Exclusivo Gestão)
- * conectando uma pauta/roteiro de `pautas_v2` + DNA Editorial + `cerebro_seo_geo.md` + transcrição opcional.
+ * conectando uma pauta/roteiro de `pautas_v2` OU uma demanda de `demandas_edicao`
+ * + DNA Editorial + `cerebro_seo_geo.md` + transcrição opcional.
  */
 export async function runSkill4SeoPackaging(params: {
-  pautaId: string;
+  pautaId?: string | null;
+  demandaId?: string | null;
   transcriptText?: string | null;
   extraLinksText?: string | null;
 }): Promise<Skill4ExecutionResult> {
-  const pauta = await queryOne<any>(
-    `SELECT p.*, c.nome_comercial, c.nome_completo, c.perfil_editorial,
-            y.title AS referenced_video_title
-     FROM pautas_v2 p
-     JOIN condominos c ON c.id = p.condomino_id
-     LEFT JOIN youtube_videos_catalog y
-       ON y.condomino_id = p.condomino_id AND y.youtube_video_id = p.referenced_youtube_video_id
-     WHERE p.id = ? LIMIT 1`,
-    [params.pautaId]
-  );
+  let rawPautaId = (params.pautaId || "").trim();
+  let rawDemandaId = (params.demandaId || "").trim();
+
+  if (rawPautaId.startsWith("demanda:")) {
+    rawDemandaId = rawPautaId.slice("demanda:".length);
+    rawPautaId = "";
+  }
+
+  let pauta: any = null;
+  if (rawPautaId) {
+    pauta = await queryOne<any>(
+      `SELECT p.*, c.nome_comercial, c.nome_completo, c.perfil_editorial,
+              y.title AS referenced_video_title
+       FROM pautas_v2 p
+       JOIN condominos c ON c.id = p.condomino_id
+       LEFT JOIN youtube_videos_catalog y
+         ON y.condomino_id = p.condomino_id AND y.youtube_video_id = p.referenced_youtube_video_id
+       WHERE p.id = ? LIMIT 1`,
+      [rawPautaId]
+    );
+  }
+
+  if (!pauta && rawDemandaId) {
+    // Primeiro tenta achar uma pauta_v2 vinculada à demanda
+    pauta = await queryOne<any>(
+      `SELECT p.*, c.nome_comercial, c.nome_completo, c.perfil_editorial,
+              y.title AS referenced_video_title
+       FROM pautas_v2 p
+       JOIN condominos c ON c.id = p.condomino_id
+       LEFT JOIN youtube_videos_catalog y
+         ON y.condomino_id = p.condomino_id AND y.youtube_video_id = p.referenced_youtube_video_id
+       WHERE p.demanda_edicao_id = ? LIMIT 1`,
+      [rawDemandaId]
+    );
+
+    if (!pauta) {
+      const demanda = await queryOne<any>(
+        `SELECT d.*, c.nome_comercial, c.nome_completo, c.perfil_editorial
+         FROM demandas_edicao d
+         LEFT JOIN condominos c ON c.id = d.condomino_id
+         WHERE d.id = ? LIMIT 1`,
+        [rawDemandaId]
+      );
+      if (demanda) {
+        const isShort = String(demanda.titulo || "").toUpperCase().includes("[SHORT]");
+        pauta = {
+          id: `demanda:${demanda.id}`,
+          cycle_id: null,
+          condomino_id: demanda.condomino_id || null,
+          formato: isShort ? "short_12_month" : "long_4_month",
+          titulo: demanda.titulo,
+          sinopse: demanda.instrucoes || "Vídeo finalizado na esteira de edição da Cosmo Alma TV.",
+          gancho_inicial: null,
+          roteiro_markdown: null,
+          referenced_video_title: null,
+          nome_comercial: demanda.nome_comercial || "Cosmo Alma TV",
+          nome_completo: demanda.nome_completo || "Cosmo Alma TV",
+          perfil_editorial: demanda.perfil_editorial || null,
+        };
+      }
+    }
+  }
 
   if (!pauta) {
-    throw new Error("Pauta não encontrada em pautas_v2.");
+    throw new Error("Pauta ou demanda de edição não encontrada.");
   }
 
   const dna = loadMergedCreatorDna({
-    condominoId: pauta.condomino_id,
-    nomeComercial: pauta.nome_comercial,
-    nomeCompleto: pauta.nome_completo,
+    condominoId: pauta.condomino_id || "geral",
+    nomeComercial: pauta.nome_comercial || "Cosmo Alma TV",
+    nomeCompleto: pauta.nome_completo || pauta.nome_comercial || "Cosmo Alma TV",
     dbPerfilEditorial: pauta.perfil_editorial,
   });
 
@@ -123,8 +177,8 @@ Retorne ESTRITAMENTE JSON válido com todos os campos abaixo:
   });
 
   return {
-    pautaId: params.pautaId,
-    creatorName: pauta.nome_comercial,
+    pautaId: pauta.id,
+    creatorName: pauta.nome_comercial || "Cosmo Alma TV",
     output: res.data,
     runId: res.runId,
     model: res.model,

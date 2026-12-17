@@ -4808,96 +4808,184 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
         {/* Tab 3: Creator Dashboard View */}
         {mounted && activeTab === "creator" && currentUser && (userRole === "admin" || userRole === "creator") && (
-          <div className="space-y-8">
-            
-            {/* Select creator simulation context */}
-            {userRole === "admin" ? (
-              <div className="flex items-center gap-4 bg-[#1A1D29] p-4 rounded-xl border border-gray-800">
-                <label className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Visualizar como Criador:</label>
-                <select
-                  value={selectedCreatorId}
-                  onChange={e => setSelectedCreatorId(e.target.value)}
-                  className="bg-[#111622] border border-gray-800 text-white rounded-lg p-2 text-xs focus:border-[#E2B042] focus:outline-none"
-                >
-                  {condominos.map(c => (
-                    <option key={c.id} value={c.id}>{c.nome_comercial}</option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <div className="flex items-center gap-4 bg-[#1A1D29] p-4 rounded-xl border border-gray-800">
-                <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Perfil do Criador:</span>
-                <span className="text-xs text-white font-bold">{associatedCreator?.nome_comercial}</span>
-              </div>
-            )}
-
+          <div className="space-y-6">
             {(() => {
               const current = condominos.find(c => c.id === selectedCreatorId) || associatedCreator;
-              if (!current) return <p className="text-center text-gray-400 text-sm">Nenhum criador selecionado.</p>;
+              if (!current) {
+                return (
+                  <div className="bg-surface-card border border-outline-variant p-8 rounded-2xl text-center text-on-surface-variant text-sm">
+                    Nenhum criador selecionado.
+                  </div>
+                );
+              }
 
               const isEligible = current.status_operacional === "ATIVO_ADIMPLENTE";
               const isSuspended = current.status_operacional === "SUSPENSO_INADIMPLENCIA";
               const isBlockedAssiduidade = current.status_operacional === "BLOQUEADO_ASSIDUIDADE";
 
               return (
-                <div className="flex flex-col lg:flex-row gap-8">
-                  
-                  {/* SEÇÕES - BARRA LATERAL (DESKTOP) E SUPERIOR (MOBILE) */}
-                  <div className="w-full lg:w-72 flex flex-row lg:flex-col gap-2.5 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 border-b lg:border-b-0 lg:border-r border-gray-800 lg:pr-6 shrink-0 scrollbar-none">
-                    <button
-                      onClick={() => setCreatorSubTab("gerais")}
-                      className={`flex-1 lg:flex-initial text-left px-4 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-3 ${
-                        creatorSubTab === "gerais"
-                          ? "bg-[#E2B042] text-black shadow-[0_4px_12px_rgba(226,176,66,0.2)]"
-                          : "bg-[#1A1D29] text-gray-400 hover:text-white border border-gray-800/60 hover:border-gray-700"
-                      }`}
-                    >
-                      <span className="text-xl shrink-0">📊</span>
-                      <div className="flex flex-col min-w-0">
-                        <span className="leading-snug font-bold">Visão Geral</span>
-                        <span className={`text-[10px] font-medium tracking-normal ${creatorSubTab === "gerais" ? "text-black/75" : "text-gray-500"}`}>
-                          Repasses & Adimplência
-                        </span>
+                <div className="space-y-6">
+                  {/* BARRA SUPERIOR UNIFICADA DA ÁREA DO CRIADOR (100% LARGURA LIVRE PARA O CONTEÚDO) */}
+                  <div className="bg-surface-card border border-outline-variant rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#E2B042]/15 border border-[#E2B042]/35 flex items-center justify-center text-[#B78219] dark:text-[#E2B042] shrink-0">
+                          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                            person_play
+                          </span>
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="font-display text-lg font-semibold text-on-surface tracking-tight">
+                              Área do Criador
+                            </h2>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                                isEligible
+                                  ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                                  : isSuspended
+                                  ? "bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30"
+                                  : "bg-amber-500/15 text-amber-800 dark:text-[#E2B042] border-amber-500/30"
+                              }`}
+                            >
+                              {isEligible
+                                ? "Ativo & Adimplente"
+                                : isSuspended
+                                ? "Suspenso (Financeiro)"
+                                : isBlockedAssiduidade
+                                ? "Atenção Assiduidade"
+                                : current.status_operacional || "Em Onboarding"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-on-surface-variant">
+                            {userRole === "admin"
+                              ? "Modo visualização da gestão — alterne entre criadores e abas sem perder espaço na tela."
+                              : `Canal: ${associatedCreator?.nome_comercial || current.nome_comercial}`}
+                          </p>
+                        </div>
                       </div>
-                    </button>
 
-                    <button
-                      onClick={() => setCreatorSubTab("cosmica")}
-                      className={`flex-1 lg:flex-initial text-left px-4 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-3 ${
-                        creatorSubTab === "cosmica"
-                          ? "bg-[#E2B042] text-black shadow-[0_4px_12px_rgba(226,176,66,0.2)]"
-                          : "bg-[#1A1D29] text-gray-400 hover:text-white border border-gray-800/60 hover:border-gray-700"
-                      }`}
-                    >
-                      <span className="text-xl shrink-0">🌌</span>
-                      <div className="flex flex-col min-w-0">
-                        <span className="leading-snug font-bold">Evolução Cósmica</span>
-                        <span className={`text-[10px] font-medium tracking-normal ${creatorSubTab === "cosmica" ? "text-black/75" : "text-gray-500"}`}>
-                          Roteiro & Shorts
-                        </span>
-                      </div>
-                    </button>
+                      {userRole === "admin" ? (
+                        <div className="flex items-center gap-2.5 bg-surface-low px-3 py-2 rounded-xl border border-outline-variant shrink-0">
+                          <label className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold whitespace-nowrap">
+                            Criador:
+                          </label>
+                          <select
+                            value={selectedCreatorId}
+                            onChange={e => setSelectedCreatorId(e.target.value)}
+                            className="bg-surface-card border border-outline-variant text-on-surface rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:border-[#E2B042] focus:outline-none min-w-[180px]"
+                          >
+                            {condominos.map(c => (
+                              <option key={c.id} value={c.id}>{c.nome_comercial}</option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 bg-surface-low px-3.5 py-2 rounded-xl border border-outline-variant shrink-0">
+                          <span className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
+                            Canal:
+                          </span>
+                          <span className="text-xs text-on-surface font-bold">
+                            {associatedCreator?.nome_comercial}
+                          </span>
+                        </div>
+                      )}
+                    </div>
 
-                    <button
-                      onClick={() => setCreatorSubTab("roteiros")}
-                      className={`flex-1 lg:flex-initial text-left px-4 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-3 ${
-                        creatorSubTab === "roteiros"
-                          ? "bg-[#E2B042] text-black shadow-[0_4px_12px_rgba(226,176,66,0.2)]"
-                          : "bg-[#1A1D29] text-gray-400 hover:text-white border border-gray-800/60 hover:border-gray-700"
-                      }`}
+                    {/* MENU HORIZONTAL SUPERIOR (3 SEÇÕES) */}
+                    <div
+                      role="tablist"
+                      aria-label="Seções da Área do Criador"
+                      className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-3 border-t border-outline-variant"
                     >
-                      <span className="text-xl shrink-0">💡</span>
-                      <div className="flex flex-col min-w-0">
-                        <span className="leading-snug font-bold">Laboratório</span>
-                        <span className={`text-[10px] font-medium tracking-normal ${creatorSubTab === "roteiros" ? "text-black/75" : "text-gray-500"}`}>
-                          Pautas & Roteiros IA
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={creatorSubTab === "gerais"}
+                        onClick={() => setCreatorSubTab("gerais")}
+                        className={`text-left px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-3 border ${
+                          creatorSubTab === "gerais"
+                            ? "bg-[#E2B042] text-slate-950 border-[#D69E2E] shadow-sm"
+                            : "bg-surface-low text-on-surface-variant hover:text-on-surface border-outline-variant hover:border-[#E2B042]/50"
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">
+                          monitoring
                         </span>
-                      </div>
-                    </button>
+                        <div className="flex flex-col min-w-0">
+                          <span className="leading-snug font-bold uppercase tracking-wider truncate">
+                            Visão Geral
+                          </span>
+                          <span
+                            className={`text-[10px] font-medium truncate ${
+                              creatorSubTab === "gerais" ? "text-slate-900/80" : "text-on-surface-variant"
+                            }`}
+                          >
+                            Repasses, contrato & adimplência
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={creatorSubTab === "cosmica"}
+                        onClick={() => setCreatorSubTab("cosmica")}
+                        className={`text-left px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-3 border ${
+                          creatorSubTab === "cosmica"
+                            ? "bg-[#E2B042] text-slate-950 border-[#D69E2E] shadow-sm"
+                            : "bg-surface-low text-on-surface-variant hover:text-on-surface border-outline-variant hover:border-[#E2B042]/50"
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">
+                          auto_graph
+                        </span>
+                        <div className="flex flex-col min-w-0">
+                          <span className="leading-snug font-bold uppercase tracking-wider truncate">
+                            Evolução Cósmica
+                          </span>
+                          <span
+                            className={`text-[10px] font-medium truncate ${
+                              creatorSubTab === "cosmica" ? "text-slate-900/80" : "text-on-surface-variant"
+                            }`}
+                          >
+                            Retenção, Watch Time & Mentor IA
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={creatorSubTab === "roteiros"}
+                        onClick={() => setCreatorSubTab("roteiros")}
+                        className={`text-left px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-3 border ${
+                          creatorSubTab === "roteiros"
+                            ? "bg-[#E2B042] text-slate-950 border-[#D69E2E] shadow-sm"
+                            : "bg-surface-low text-on-surface-variant hover:text-on-surface border-outline-variant hover:border-[#E2B042]/50"
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">
+                          calendar_month
+                        </span>
+                        <div className="flex flex-col min-w-0">
+                          <span className="leading-snug font-bold uppercase tracking-wider truncate">
+                            Laboratório & Calendário
+                          </span>
+                          <span
+                            className={`text-[10px] font-medium truncate ${
+                              creatorSubTab === "roteiros" ? "text-slate-900/80" : "text-on-surface-variant"
+                            }`}
+                          >
+                            Calendário Editorial, Pautas & Roteiros IA
+                          </span>
+                        </div>
+                      </button>
+                    </div>
                   </div>
 
-                  {/* ÁREA PRINCIPAL DA SEÇÃO ATIVA */}
-                  <div className="flex-1 min-w-0">
+                  {/* ÁREA PRINCIPAL DA SEÇÃO ATIVA (100% DA LARGURA) */}
+                  <div className="w-full min-w-0">
                     
                     {creatorSubTab === "gerais" && (
                       <div className="space-y-6">

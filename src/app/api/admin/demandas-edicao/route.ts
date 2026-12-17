@@ -20,6 +20,7 @@ function formatDemandaRow(r: any) {
     mes_competencia: r.mes_competencia,
     notificacao_email_enviada: toBool(r.notificacao_email_enviada),
     notificacao_email_enviada_em: r.notificacao_email_enviada_em,
+    pauta_v2_id: r.pauta_v2_id || null,
     created_at: r.created_at,
     condomino: r.c_id
       ? {
@@ -36,7 +37,8 @@ function formatDemandaRow(r: any) {
           email: r.e_email,
           telefone: r.e_telefone,
           chave_pix: r.e_chave_pix,
-          valor_padrao: Number(r.e_valor_padrao ?? 80),
+          valor_padrao: toBool(r.e_isento_contrato) ? 0 : Number(r.e_valor_padrao ?? 80),
+          isento_contrato: toBool(r.e_isento_contrato),
         }
       : null,
   };
@@ -44,9 +46,11 @@ function formatDemandaRow(r: any) {
 
 const SELECT_DEMANDA_JOIN = `
   SELECT d.*,
+         p.id AS pauta_v2_id,
          c.id AS c_id, c.nome_comercial AS c_nome_comercial, c.nome_completo AS c_nome_completo, c.email AS c_email,
-         e.id AS e_id, e.nome AS e_nome, e.email AS e_email, e.telefone AS e_telefone, e.chave_pix AS e_chave_pix, e.valor_padrao AS e_valor_padrao
+         e.id AS e_id, e.nome AS e_nome, e.email AS e_email, e.telefone AS e_telefone, e.chave_pix AS e_chave_pix, e.valor_padrao AS e_valor_padrao, e.isento_contrato AS e_isento_contrato
   FROM demandas_edicao d
+  LEFT JOIN pautas_v2 p ON p.demanda_edicao_id = d.id
   LEFT JOIN condominos c ON c.id = d.condomino_id
   LEFT JOIN editores e ON e.id = d.editor_id
 `;
@@ -121,6 +125,17 @@ export async function POST(req: Request) {
       mes_competencia ||
       `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
 
+    let effectiveValor = valor !== undefined ? Number(valor) : 80;
+    if (editor_id) {
+      const edRow = await queryOne<any>(
+        `SELECT isento_contrato, valor_padrao FROM editores WHERE id = ? LIMIT 1`,
+        [editor_id]
+      );
+      if (edRow && toBool(edRow.isento_contrato)) {
+        effectiveValor = 0;
+      }
+    }
+
     const id = newId();
     await execute(
       `INSERT INTO demandas_edicao
@@ -133,7 +148,7 @@ export async function POST(req: Request) {
         titulo,
         drive_folder_url,
         toMysqlDate(prazo_estimado),
-        valor !== undefined ? Number(valor) : 80,
+        effectiveValor,
         instrucoes || null,
         status || "BRUTOS_DISPONIVEIS",
         defaultCompetencia,
@@ -193,7 +208,7 @@ export async function POST(req: Request) {
 }
 
 export async function PUT(req: Request) {
-  const { error: authError } = await requireAdmin(req);
+  const { error: authError, user } = await requireAdmin(req);
   if (authError) return authError;
 
   try {
@@ -227,7 +242,18 @@ export async function PUT(req: Request) {
     };
 
     if (condomino_id !== undefined) setField("condomino_id", condomino_id || null);
-    if (editor_id !== undefined) setField("editor_id", editor_id || null);
+    if (editor_id !== undefined) {
+      setField("editor_id", editor_id || null);
+      if (editor_id && valor === undefined) {
+        const edRow = await queryOne<any>(
+          `SELECT isento_contrato, valor_padrao FROM editores WHERE id = ? LIMIT 1`,
+          [editor_id]
+        );
+        if (edRow && toBool(edRow.isento_contrato)) {
+          setField("valor", 0);
+        }
+      }
+    }
     if (titulo !== undefined) setField("titulo", titulo);
     if (drive_folder_url !== undefined) setField("drive_folder_url", drive_folder_url);
     if (prazo_estimado !== undefined) setField("prazo_estimado", toMysqlDate(prazo_estimado));
@@ -263,6 +289,33 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "Demanda não encontrada." }, { status: 404 });
     }
     const demanda = formatDemandaRow(row);
+
+    // Sincronizar status com pautas_v2 e registrar disponibilidade no Otimizador YouTube quando finalizada na edição
+    if (effectiveStatus === "PRONTO_PUBLICACAO" || effectiveStatus === "PUBLICADO") {
+      try {
+        const nowSql = toMysqlDatetime(new Date());
+        if (demanda.pauta_v2_id) {
+          await execute(
+            `UPDATE pautas_v2 SET status = 'recorded', updated_at = ? WHERE id = ? AND status <> 'recorded'`,
+            [nowSql, demanda.pauta_v2_id]
+          );
+        }
+        if (effectiveStatus === "PRONTO_PUBLICACAO") {
+          await execute(
+            `INSERT INTO system_logs (id, tipo, mensagem, usuario_email, timestamp)
+             VALUES (?, 'OTIMIZADOR_YOUTUBE', ?, ?, ?)`,
+            [
+              newId(),
+              `[Edição Finalizada → Otimizador] Vídeo "${demanda.titulo}" (${demanda.condomino?.nome_comercial || "Canal"}) marcado como PRONTO_PUBLICACAO e registrado na fila do /otimizador-youtube.`,
+              user?.email || "admin",
+              nowSql,
+            ]
+          );
+        }
+      } catch (syncErr) {
+        console.warn("[API Demandas] Falha ao sincronizar com pautas_v2/logs:", syncErr);
+      }
+    }
 
     if (disparar_email && demanda.editor?.email) {
       try {

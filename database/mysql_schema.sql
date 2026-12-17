@@ -267,6 +267,7 @@ CREATE TABLE IF NOT EXISTS `editores` (
   `chave_pix` VARCHAR(255) DEFAULT NULL,
   `valor_padrao` DOUBLE DEFAULT 80.00,
   `status` VARCHAR(20) DEFAULT 'ativo',
+  `isento_contrato` TINYINT(1) NOT NULL DEFAULT 0,
   `observacoes` TEXT DEFAULT NULL,
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),

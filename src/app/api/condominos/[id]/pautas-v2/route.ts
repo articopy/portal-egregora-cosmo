@@ -102,13 +102,35 @@ export async function GET(
       [id]
     );
 
-    const availableCycles = await query<any>(
-      `SELECT id, competencia, status FROM editorial_cycles
-       WHERE condomino_id = ?
-       ORDER BY competencia DESC
+    const availableCyclesRaw = await query<any>(
+      `SELECT ec.id, ec.competencia, ec.status,
+              COUNT(p.id) AS total_pautas,
+              SUM(CASE WHEN p.formato = 'long_4_month' THEN 1 ELSE 0 END) AS longs_count,
+              SUM(CASE WHEN p.formato = 'short_12_month' THEN 1 ELSE 0 END) AS shorts_count,
+              SUM(CASE WHEN p.status = 'approved' THEN 1 ELSE 0 END) AS ready_count,
+              SUM(CASE WHEN p.status = 'recorded' THEN 1 ELSE 0 END) AS recorded_count,
+              SUM(CASE WHEN d.status = 'PUBLICADO' THEN 1 ELSE 0 END) AS published_count
+       FROM editorial_cycles ec
+       LEFT JOIN pautas_v2 p ON p.cycle_id = ec.id AND ${statusClause}
+       LEFT JOIN demandas_edicao d ON d.id = p.demanda_edicao_id
+       WHERE ec.condomino_id = ?
+       GROUP BY ec.id, ec.competencia, ec.status
+       ORDER BY ec.competencia DESC
        LIMIT 12`,
       [id]
     );
+
+    const availableCycles = availableCyclesRaw.map((c) => ({
+      id: c.id,
+      competencia: c.competencia,
+      status: c.status,
+      total_pautas: Number(c.total_pautas || 0),
+      longs_count: Number(c.longs_count || 0),
+      shorts_count: Number(c.shorts_count || 0),
+      ready_count: Number(c.ready_count || 0),
+      recorded_count: Number(c.recorded_count || 0),
+      published_count: Number(c.published_count || 0),
+    }));
 
     return NextResponse.json({
       competencia,

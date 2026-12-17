@@ -14,7 +14,12 @@ interface Editor {
   chave_pix?: string;
   valor_padrao: number;
   status: "ativo" | "inativo";
+  isento_contrato?: boolean;
   observacoes?: string;
+  demandas_total?: number;
+  demandas_abertas?: number;
+  demandas_concluidas?: number;
+  fechamentos_pagos?: number;
 }
 
 interface CondominoOption {
@@ -41,6 +46,7 @@ interface Demanda {
   mes_competencia: string;
   notificacao_email_enviada: boolean;
   notificacao_email_enviada_em?: string;
+  pauta_v2_id?: string | null;
   created_at: string;
   condomino?: {
     id: string;
@@ -56,6 +62,7 @@ interface Demanda {
     telefone?: string;
     chave_pix?: string;
     valor_padrao?: number;
+    isento_contrato?: boolean;
   };
 }
 
@@ -72,7 +79,7 @@ interface FechamentoResumo {
     concluido_em: string;
   }>;
   fechamento: {
-    status_pagamento: "PENDENTE" | "PAGO";
+    status_pagamento: "PENDENTE" | "PAGO" | "ISENTO";
     pago_em?: string | null;
     comprovante_url?: string | null;
     observacoes?: string | null;
@@ -133,7 +140,7 @@ export default function GestaoEditoresPage() {
   // Modal Sucesso Demanda com Botão WhatsApp
   const [demandaCriadaSucesso, setDemandaCriadaSucesso] = useState<Demanda | null>(null);
 
-  // Modais de Editores
+  // Modais e Filtros de Editores (CRUD Completo)
   const [isEditorModalOpen, setIsEditorModalOpen] = useState(false);
   const [editingEditor, setEditingEditor] = useState<Editor | null>(null);
   const [formEditorNome, setFormEditorNome] = useState("");
@@ -142,8 +149,14 @@ export default function GestaoEditoresPage() {
   const [formEditorPix, setFormEditorPix] = useState("");
   const [formEditorValor, setFormEditorValor] = useState<number>(80);
   const [formEditorStatus, setFormEditorStatus] = useState<"ativo" | "inativo">("ativo");
+  const [formEditorIsentoContrato, setFormEditorIsentoContrato] = useState<boolean>(false);
   const [formEditorObs, setFormEditorObs] = useState("");
   const [salvandoEditor, setSalvandoEditor] = useState(false);
+  const [filtroEditorBusca, setFiltroEditorBusca] = useState("");
+  const [filtroEditorStatus, setFiltroEditorStatus] = useState<"todos" | "ativo" | "inativo">("todos");
+  const [togglingEditorId, setTogglingEditorId] = useState<string | null>(null);
+  const [deletingEditorId, setDeletingEditorId] = useState<string | null>(null);
+  const [assigningDemandaId, setAssigningDemandaId] = useState<string | null>(null);
 
   // Financeiro States
   const [selectedEditorFinanceiro, setSelectedEditorFinanceiro] = useState<string>("");
@@ -530,6 +543,42 @@ export default function GestaoEditoresPage() {
     }
   };
 
+  // Atribuir / Trocar Editor Direto no Card da Demanda
+  const handleAssignEditorToDemanda = async (demandaId: string, editorId: string) => {
+    setAssigningDemandaId(demandaId);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/admin/demandas-edicao", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          id: demandaId,
+          editor_id: editorId || null,
+        }),
+      });
+
+      if (res.ok) {
+        const atualizada = await res.json();
+        setDemandas((prev) => prev.map((d) => (d.id === atualizada.id ? atualizada : d)));
+        const edNome = atualizada.editor?.nome;
+        showToast(edNome ? `Editor atribuído: ${edNome}` : "Editor desvinculado da demanda.");
+        // Atualiza contadores dos editores
+        const resEd = await fetch("/api/admin/editores", { headers });
+        if (resEd.ok) {
+          const eds = await resEd.json();
+          if (Array.isArray(eds)) setEditores(eds);
+        }
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(`Erro ao atribuir editor: ${err.error || "Falha na atualização"}`);
+      }
+    } catch (err) {
+      console.error("Erro ao atribuir editor:", err);
+    } finally {
+      setAssigningDemandaId(null);
+    }
+  };
+
   // Reenviar E-mail da Demanda
   const handleReenviarEmailDemanda = async (demanda: Demanda) => {
     if (!demanda.editor?.email) {
@@ -599,8 +648,9 @@ export default function GestaoEditoresPage() {
           email: formEditorEmail.trim(),
           telefone: formEditorTelefone.trim(),
           chave_pix: formEditorPix.trim(),
-          valor_padrao: formEditorValor,
+          valor_padrao: formEditorIsentoContrato ? 0 : formEditorValor,
           status: formEditorStatus,
+          isento_contrato: formEditorIsentoContrato,
           observacoes: formEditorObs.trim(),
         }),
       });
@@ -608,13 +658,17 @@ export default function GestaoEditoresPage() {
       if (res.ok) {
         const salvo = await res.json();
         if (isEdit) {
-          setEditores(editores.map((ed) => (ed.id === salvo.id ? salvo : ed)));
+          setEditores((prev) =>
+            prev.map((ed) => (ed.id === salvo.id ? { ...ed, ...salvo } : ed))
+          );
+          if (!selectedEditorFinanceiro) setSelectedEditorFinanceiro(salvo.id);
         } else {
-          setEditores([...editores, salvo]);
+          setEditores((prev) => [salvo, ...prev]);
+          if (!selectedEditorFinanceiro) setSelectedEditorFinanceiro(salvo.id);
         }
         setIsEditorModalOpen(false);
         setEditingEditor(null);
-        showToast("Editor salvo com sucesso!");
+        showToast(isEdit ? "Editor atualizado com sucesso!" : "Novo editor cadastrado com sucesso!");
       } else {
         const err = await res.json();
         alert(`Erro: ${err.error || err.detail || "Falha ao salvar editor"}`);
@@ -625,6 +679,116 @@ export default function GestaoEditoresPage() {
       setSalvandoEditor(false);
     }
   };
+
+  // Alternar Status Ativo / Inativo do Editor (1 Clique)
+  const handleToggleEditorStatus = async (ed: Editor) => {
+    const nextStatus: "ativo" | "inativo" = ed.status === "ativo" ? "inativo" : "ativo";
+    setTogglingEditorId(ed.id);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/admin/editores", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          id: ed.id,
+          status: nextStatus,
+        }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setEditores((prev) => prev.map((item) => (item.id === ed.id ? { ...item, ...updated } : item)));
+        showToast(
+          nextStatus === "ativo"
+            ? `Editor "${ed.nome}" reativado!`
+            : `Editor "${ed.nome}" marcado como inativo.`
+        );
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(`Erro: ${err.error || "Falha ao alterar status"}`);
+      }
+    } catch (err: any) {
+      alert(`Erro: ${err.message}`);
+    } finally {
+      setTogglingEditorId(null);
+    }
+  };
+
+  // Excluir Editor (DELETE com proteção de histórico financeiro)
+  const handleDeleteEditor = async (ed: Editor) => {
+    const confirmMsg =
+      `Tem certeza que deseja excluir o editor "${ed.nome}"?\n\n` +
+      `As pautas/demandas dele na esteira NÃO serão apagadas (ficarão como "Não atribuído").`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setDeletingEditorId(ed.id);
+    try {
+      const headers = await getAuthHeaders();
+      let res = await fetch(`/api/admin/editores?id=${encodeURIComponent(ed.id)}`, {
+        method: "DELETE",
+        headers,
+      });
+
+      if (res.status === 409) {
+        const conflict = await res.json().catch(() => ({}));
+        if (conflict.code === "HAS_PAID_FECHAMENTOS") {
+          const forceConfirm = window.confirm(
+            `${conflict.error}\n\nDeseja realmente EXCLUIR DEFINITIVAMENTE "${ed.nome}" mesmo com fechamentos pagos?`
+          );
+          if (!forceConfirm) return;
+          res = await fetch(`/api/admin/editores?id=${encodeURIComponent(ed.id)}&force=true`, {
+            method: "DELETE",
+            headers,
+          });
+        } else {
+          alert(conflict.error || "Não foi possível excluir este editor.");
+          return;
+        }
+      }
+
+      if (res.ok) {
+        setEditores((prev) => prev.filter((item) => item.id !== ed.id));
+        setDemandas((prev) =>
+          prev.map((d) => (d.editor_id === ed.id ? { ...d, editor_id: undefined, editor: undefined } : d))
+        );
+        if (selectedEditorFinanceiro === ed.id) {
+          const remaining = editores.filter((item) => item.id !== ed.id);
+          setSelectedEditorFinanceiro(remaining[0]?.id || "");
+        }
+        showToast(`Editor "${ed.nome}" excluído com sucesso.`);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(`Erro ao excluir editor: ${err.error || "Falha inesperada"}`);
+      }
+    } catch (err: any) {
+      alert(`Erro ao excluir editor: ${err.message}`);
+    } finally {
+      setDeletingEditorId(null);
+    }
+  };
+
+  const handleCopyPix = async (pix: string) => {
+    try {
+      await navigator.clipboard.writeText(pix);
+      showToast("Chave PIX copiada!");
+    } catch {
+      showToast("Não foi possível copiar automaticamente.");
+    }
+  };
+
+  const editoresFiltrados = useMemo(() => {
+    const q = filtroEditorBusca.trim().toLowerCase();
+    return editores.filter((ed) => {
+      if (filtroEditorStatus !== "todos" && ed.status !== filtroEditorStatus) return false;
+      if (!q) return true;
+      return (
+        ed.nome.toLowerCase().includes(q) ||
+        ed.email.toLowerCase().includes(q) ||
+        (ed.chave_pix || "").toLowerCase().includes(q) ||
+        (ed.telefone || "").toLowerCase().includes(q) ||
+        (ed.observacoes || "").toLowerCase().includes(q)
+      );
+    });
+  }, [editores, filtroEditorBusca, filtroEditorStatus]);
 
   // Liquidar Pagamento PIX
   const handleLiquidarPagamento = async () => {
@@ -750,32 +914,32 @@ export default function GestaoEditoresPage() {
   }, [condominos, formCondominoId]);
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-gray-100 flex flex-col md:flex-row selection:bg-[#E2B042] selection:text-black">
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col md:flex-row selection:bg-[#E2B042] selection:text-black">
       <PortalSidebar activeKey="gestao-editores" userRole="admin" />
       <div className="flex-1 min-w-0 md:h-screen md:overflow-y-auto flex flex-col">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#1A1D29] border border-[#E2B042] text-[#E2B042] px-5 py-3 rounded-xl shadow-[0_4px_20px_rgba(0,0,0,0.6)] flex items-center gap-3 animate-fade-in text-sm font-medium">
+        <div className="fixed bottom-6 right-6 z-50 bg-surface-card border border-[#E2B042] text-amber-800 dark:text-[#E2B042] px-5 py-3 rounded-xl shadow-xl flex items-center gap-3 animate-fade-in text-sm font-semibold">
           <span>✨</span>
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Header Superior */}
-      <header className="border-b border-[#2D3142] bg-[#111622]/80 backdrop-blur sticky top-0 z-20 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <header className="shrink-0 border-b border-outline-variant bg-surface-card/95 backdrop-blur sticky top-0 z-20 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xl">🎬</span>
-              <h1 className="font-bold text-base sm:text-lg tracking-wide text-white flex items-center gap-2">
+              <h1 className="font-display font-bold text-base sm:text-lg tracking-tight text-on-surface flex items-center gap-2">
                 Gestão de Editores & Pautas
-                <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded bg-[#E2B042]/10 text-[#E2B042] border border-[#E2B042]/20">
+                <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded bg-[#E2B042]/15 text-amber-900 dark:text-[#E2B042] border border-[#E2B042]/30">
                   Rota 2
                 </span>
               </h1>
             </div>
-            <p className="text-xs text-gray-400 hidden sm:block">
-              Controle centralizado da esteira audiovisual, validação de cortes e pagamentos (sem login para o prestador)
+            <p className="text-xs text-on-surface-variant hidden sm:block">
+              Controle centralizado da esteira audiovisual, cadastro de editores, validação de cortes e pagamentos
             </p>
           </div>
         </div>
@@ -783,17 +947,17 @@ export default function GestaoEditoresPage() {
         <div className="flex items-center gap-3">
           <ThemeToggle />
           <button
+            type="button"
             onClick={() => {
               setFormTitulo("");
               setFormPrazo("");
               setFormInstrucoes("");
-              // Se tiver condômino selecionado com drive, já preenche
               if (canalSelecionadoAtual?.drive_folder_url) {
                 setFormDriveUrl(canalSelecionadoAtual.drive_folder_url);
               }
               setIsNewDemandaModalOpen(true);
             }}
-            className="px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-[#E2B042] to-[#F6E05E] hover:from-[#D69E2E] hover:to-[#ECC94B] text-black shadow-[0_0_15px_rgba(226,176,66,0.3)] transition-all cursor-pointer flex items-center gap-2"
+            className="px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider bg-[#E2B042] hover:bg-[#D69E2E] text-slate-950 shadow-sm transition-all cursor-pointer flex items-center gap-2"
           >
             <span>+</span>
             <span>Nova Pauta / Vídeo</span>
@@ -802,44 +966,55 @@ export default function GestaoEditoresPage() {
       </header>
 
       {/* Navegação de Abas */}
-      <div className="border-b border-[#2D3142] bg-[#0E121B] px-4 sm:px-8 flex items-center justify-between overflow-x-auto">
-        <nav className="flex space-x-1 sm:space-x-4 py-2">
+      <div className="shrink-0 border-b border-outline-variant bg-surface-card px-4 sm:px-8 flex flex-wrap items-center justify-between gap-3">
+        <nav className="flex flex-wrap items-center gap-1.5 sm:gap-2 py-2.5">
           <button
+            type="button"
             onClick={() => setActiveTab("demandas")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
               activeTab === "demandas"
-                ? "bg-[#1A1D29] text-[#E2B042] border border-[#E2B042]/40 shadow-sm"
-                : "text-gray-400 hover:text-white hover:bg-[#141824]"
+                ? "bg-[#E2B042] text-slate-950 shadow-2xs"
+                : "text-on-surface-variant hover:text-on-surface hover:bg-surface-low"
             }`}
           >
             <span>📦</span>
             <span>Esteira de Demandas</span>
-            <span className="ml-1 text-[10px] bg-[#111622] px-2 py-0.5 rounded-full text-gray-300">
+            <span
+              className={`ml-0.5 text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                activeTab === "demandas" ? "bg-black/15 text-slate-950" : "bg-surface-low text-on-surface-variant"
+              }`}
+            >
               {demandas.length}
             </span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("pastas_drive")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
               activeTab === "pastas_drive"
-                ? "bg-[#1A1D29] text-[#E2B042] border border-[#E2B042]/40 shadow-sm"
-                : "text-gray-400 hover:text-white hover:bg-[#141824]"
+                ? "bg-[#E2B042] text-slate-950 shadow-2xs"
+                : "text-on-surface-variant hover:text-on-surface hover:bg-surface-low"
             }`}
           >
             <span>📁</span>
-            <span>Pastas do Drive dos Criadores</span>
-            <span className="ml-1 text-[10px] bg-[#111622] px-2 py-0.5 rounded-full text-gray-300">
+            <span>Pastas do Drive</span>
+            <span
+              className={`ml-0.5 text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                activeTab === "pastas_drive" ? "bg-black/15 text-slate-950" : "bg-surface-low text-on-surface-variant"
+              }`}
+            >
               {condominos.length}
             </span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("financeiro")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
               activeTab === "financeiro"
-                ? "bg-[#1A1D29] text-[#E2B042] border border-[#E2B042]/40 shadow-sm"
-                : "text-gray-400 hover:text-white hover:bg-[#141824]"
+                ? "bg-[#E2B042] text-slate-950 shadow-2xs"
+                : "text-on-surface-variant hover:text-on-surface hover:bg-surface-low"
             }`}
           >
             <span>💰</span>
@@ -847,29 +1022,34 @@ export default function GestaoEditoresPage() {
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("editores")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold tracking-wider uppercase transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
               activeTab === "editores"
-                ? "bg-[#1A1D29] text-[#E2B042] border border-[#E2B042]/40 shadow-sm"
-                : "text-gray-400 hover:text-white hover:bg-[#141824]"
+                ? "bg-[#E2B042] text-slate-950 shadow-2xs"
+                : "text-on-surface-variant hover:text-on-surface hover:bg-surface-low"
             }`}
           >
             <span>👥</span>
             <span>Cadastro de Editores</span>
-            <span className="ml-1 text-[10px] bg-[#111622] px-2 py-0.5 rounded-full text-gray-300">
+            <span
+              className={`ml-0.5 text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                activeTab === "editores" ? "bg-black/15 text-slate-950" : "bg-surface-low text-on-surface-variant"
+              }`}
+            >
               {editores.length}
             </span>
           </button>
         </nav>
 
         {/* Competência Rápida */}
-        <div className="flex items-center gap-2 py-2">
-          <span className="text-[11px] text-gray-400 font-mono hidden md:inline">Competência:</span>
+        <div className="flex items-center gap-2 py-2 shrink-0">
+          <span className="text-[11px] text-on-surface-variant font-mono hidden md:inline">Competência:</span>
           <input
             type="month"
             value={mesCompetencia}
             onChange={(e) => setMesCompetencia(e.target.value)}
-            className="bg-[#1A1D29] border border-[#2D3142] text-xs font-mono text-[#E2B042] px-3 py-1.5 rounded-lg focus:outline-none focus:border-[#E2B042]"
+            className="bg-surface-low border border-outline-variant text-xs font-mono font-semibold text-on-surface px-3 py-1.5 rounded-lg focus:outline-none focus:border-[#E2B042]"
           />
         </div>
       </div>
@@ -982,13 +1162,44 @@ export default function GestaoEditoresPage() {
                         )}
                       </div>
 
-                      {/* Dados Financeiros e Editor */}
-                      <div className="text-right space-y-1 shrink-0">
-                        <div className="text-lg font-bold text-[#34D399] font-mono">
-                          R$ {Number(demanda.valor || 80).toFixed(2).replace(".", ",")}
-                        </div>
-                        <div className="text-xs text-gray-300 font-medium">
-                          Editor: <strong className="text-white">{demanda.editor?.nome || "Não atribuído"}</strong>
+                      {/* Dados Financeiros e Atribuição Rápida de Editor */}
+                      <div className="text-right space-y-1.5 shrink-0">
+                        {demanda.editor?.isento_contrato ? (
+                          <div className="inline-flex flex-col items-end">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-500/15 text-indigo-300 border border-indigo-400/35">
+                              🛡️ Sem Remuneração • Isento de Contrato
+                            </span>
+                            <span className="text-xs font-mono text-gray-400 mt-0.5">R$ 0,00 (Gestor / Voluntário)</span>
+                          </div>
+                        ) : (
+                          <div className="text-lg font-bold text-[#34D399] font-mono">
+                            R$ {Number(demanda.valor || 80).toFixed(2).replace(".", ",")}
+                          </div>
+                        )}
+                        <div className="flex items-center justify-end gap-1.5 text-xs">
+                          <span className="text-gray-400">Editor:</span>
+                          <select
+                            value={demanda.editor_id || ""}
+                            disabled={assigningDemandaId === demanda.id}
+                            onChange={(e) => handleAssignEditorToDemanda(demanda.id, e.target.value)}
+                            className={`text-xs font-semibold rounded-lg px-2 py-1 border focus:outline-none focus:border-[#E2B042] cursor-pointer ${
+                              demanda.editor_id
+                                ? "bg-[#111622] border-[#2D3142] text-white"
+                                : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                            }`}
+                            title="Atribuir ou trocar o editor desta demanda"
+                          >
+                            <option value="">⚠️ Não atribuído</option>
+                            {editores
+                              .filter((ed) => ed.status === "ativo" || ed.id === demanda.editor_id)
+                              .map((ed) => (
+                                <option key={ed.id} value={ed.id}>
+                                  {ed.nome}
+                                  {ed.isento_contrato ? " (Gestor • Isento contrato)" : ""}
+                                  {ed.status === "inativo" ? " (Inativo)" : ""}
+                                </option>
+                              ))}
+                          </select>
                         </div>
                         <div className="text-[11px] text-gray-400">
                           Prazo:{" "}
@@ -1074,6 +1285,31 @@ export default function GestaoEditoresPage() {
                           <span>📁</span>
                           <span>Abrir Drive</span>
                         </a>
+
+                        {/* Botão Otimizador YouTube (Pré-carrega a pauta/demanda na Skill 4) */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            router.push(
+                              demanda.pauta_v2_id
+                                ? `/otimizador-youtube?pautaId=${encodeURIComponent(demanda.pauta_v2_id)}`
+                                : `/otimizador-youtube?demandaId=${encodeURIComponent(demanda.id)}`
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                            demanda.status === "PRONTO_PUBLICACAO"
+                              ? "bg-[#E2B042] hover:bg-[#D69E2E] text-[#111622] shadow-sm"
+                              : "bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-400/30"
+                          }`}
+                          title="Abrir esta pauta já carregada no Otimizador YouTube (Skill 4)"
+                        >
+                          <span>⚡</span>
+                          <span>
+                            {demanda.status === "PRONTO_PUBLICACAO"
+                              ? "Embalar no Otimizador"
+                              : "Otimizador YT"}
+                          </span>
+                        </button>
 
                         {/* Status Select */}
                         <select
@@ -1209,7 +1445,7 @@ export default function GestaoEditoresPage() {
                   >
                     {editores.map((ed) => (
                       <option key={ed.id} value={ed.id}>
-                        {ed.nome} ({ed.email})
+                        {ed.nome} {ed.isento_contrato ? "— 🛡️ Não remunerado / Isento de contrato" : `(${ed.email})`}
                       </option>
                     ))}
                   </select>
@@ -1229,7 +1465,7 @@ export default function GestaoEditoresPage() {
               </div>
 
               {/* Botões de Ação do Fechamento */}
-              {fechamentoData && (
+              {fechamentoData && !fechamentoData.editor.isento_contrato && (
                 <div className="flex flex-wrap items-center gap-2">
                   {fechamentoData.editor.telefone && (
                     <a
@@ -1291,6 +1527,26 @@ export default function GestaoEditoresPage() {
                 </div>
               )}
             </div>
+
+            {/* Banner de Isenção para Gestores / Editores Não Remunerados */}
+            {fechamentoData?.editor?.isento_contrato && (
+              <div className="bg-indigo-500/10 border border-indigo-400/40 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">🛡️</span>
+                  <div>
+                    <div className="text-sm font-bold text-indigo-800 dark:text-indigo-200">
+                      Gestor / Editor Não Remunerado — Não necessita contrato nem pagamento PIX
+                    </div>
+                    <p className="text-xs text-indigo-700/80 dark:text-indigo-300/80 mt-0.5">
+                      {fechamentoData.editor.nome} atua sem remuneração financeira na edição. Os vídeos concluídos abaixo são contabilizados apenas para controle de produtividade.
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 border border-indigo-400/40">
+                  ISENTO DE CONTRATO & PIX
+                </span>
+              </div>
+            )}
 
             {/* Cards Indicadores */}
             {loadingFechamento ? (
@@ -1442,18 +1698,22 @@ export default function GestaoEditoresPage() {
         )}
 
         {/* ============================================================ */}
-        {/* ABA 4: CADASTRO DE EDITORES */}
+        {/* ABA 4: CADASTRO DE EDITORES (CRUD COMPLETO) */}
         {/* ============================================================ */}
         {activeTab === "editores" && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
+            {/* Cabeçalho + Ação Principal */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-base font-bold text-white">Prestadores de Edição Cadastrados</h2>
-                <p className="text-xs text-gray-400">
-                  Gerencie os editores autônomos, seus canais habituais, dados PIX e valor padrão por corte.
+                <h2 className="text-lg font-bold text-on-surface">
+                  Prestadores de Edição Cadastrados
+                </h2>
+                <p className="text-xs text-on-surface-variant">
+                  CRUD completo dos editores autônomos: cadastro, edição, ativação/inativação, exclusão segura, chave PIX e carga de demandas.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setEditingEditor(null);
                   setFormEditorNome("");
@@ -1462,101 +1722,295 @@ export default function GestaoEditoresPage() {
                   setFormEditorPix("");
                   setFormEditorValor(80);
                   setFormEditorStatus("ativo");
+                  setFormEditorIsentoContrato(false);
                   setFormEditorObs("");
                   setIsEditorModalOpen(true);
                 }}
-                className="px-4 py-2 bg-[#E2B042] text-black text-xs font-bold uppercase rounded-xl hover:bg-[#d69e2e] transition-all cursor-pointer shadow-md flex items-center gap-1.5"
+                className="px-4 py-2.5 bg-[#E2B042] text-slate-950 text-xs font-extrabold uppercase tracking-wider rounded-xl hover:bg-[#D69E2E] transition-all cursor-pointer shadow-sm flex items-center gap-1.5 shrink-0"
               >
                 <span>+</span>
                 <span>Adicionar Editor</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {editores.map((ed) => (
-                <div
-                  key={ed.id}
-                  className="bg-[#1A1D29] border border-[#2D3142] rounded-xl p-5 space-y-4 hover:border-[#E2B042]/40 transition-all shadow-md"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <h3 className="font-bold text-white text-base">{ed.nome}</h3>
-                      <div className="text-xs text-gray-400 flex items-center gap-1">
-                        <span>✉️</span>
-                        <span>{ed.email}</span>
+            {/* KPIs do Cadastro de Editores */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-surface-card border border-outline-variant rounded-xl p-4 shadow-2xs">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  Total Cadastrados
+                </span>
+                <div className="text-2xl font-bold text-on-surface mt-1 font-mono">
+                  {editores.length}
+                </div>
+              </div>
+              <div className="bg-surface-card border border-outline-variant rounded-xl p-4 shadow-2xs">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  Editores Ativos
+                </span>
+                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+                  {editores.filter((e) => e.status === "ativo").length}
+                </div>
+              </div>
+              <div className="bg-surface-card border border-outline-variant rounded-xl p-4 shadow-2xs">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  Inativos
+                </span>
+                <div className="text-2xl font-bold text-on-surface-variant mt-1 font-mono">
+                  {editores.filter((e) => e.status === "inativo").length}
+                </div>
+              </div>
+              <div className="bg-surface-card border border-outline-variant rounded-xl p-4 shadow-2xs">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  Demandas em Aberto
+                </span>
+                <div className="text-2xl font-bold text-amber-700 dark:text-[#E2B042] mt-1 font-mono">
+                  {editores.reduce((acc, e) => acc + Number(e.demandas_abertas || 0), 0)}
+                </div>
+              </div>
+            </div>
+
+            {/* Barra de Busca e Filtro por Status */}
+            <div className="bg-surface-card border border-outline-variant rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+              <div className="flex-1">
+                <input
+                  type="text"
+                  value={filtroEditorBusca}
+                  onChange={(e) => setFiltroEditorBusca(e.target.value)}
+                  placeholder="🔍 Buscar por nome, e-mail, WhatsApp, PIX ou observações..."
+                  className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg px-3 py-2 focus:outline-none focus:border-[#E2B042]"
+                />
+              </div>
+              <div className="inline-flex bg-surface-low border border-outline-variant rounded-lg p-1 gap-1 shrink-0">
+                {(
+                  [
+                    { key: "todos", label: `Todos (${editores.length})` },
+                    { key: "ativo", label: `Ativos (${editores.filter((e) => e.status === "ativo").length})` },
+                    { key: "inativo", label: `Inativos (${editores.filter((e) => e.status === "inativo").length})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setFiltroEditorStatus(tab.key)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
+                      filtroEditorStatus === tab.key
+                        ? "bg-[#E2B042] text-slate-950"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Lista de Cards dos Editores */}
+            {editoresFiltrados.length === 0 ? (
+              <div className="bg-surface-card border border-dashed border-outline-variant rounded-2xl p-10 text-center space-y-3">
+                <p className="text-sm font-bold text-on-surface">
+                  {editores.length === 0
+                    ? "Nenhum editor cadastrado ainda."
+                    : "Nenhum editor encontrado com os filtros aplicados."}
+                </p>
+                <p className="text-xs text-on-surface-variant">
+                  {editores.length === 0
+                    ? "Cadastre seu primeiro prestador de edição para distribuir demandas e controlar fechamentos PIX."
+                    : "Limpe a busca ou altere o filtro de status acima."}
+                </p>
+                {editores.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingEditor(null);
+                      setFormEditorNome("");
+                      setFormEditorEmail("");
+                      setFormEditorTelefone("");
+                      setFormEditorPix("");
+                      setFormEditorValor(80);
+                      setFormEditorStatus("ativo");
+                      setFormEditorObs("");
+                      setIsEditorModalOpen(true);
+                    }}
+                    className="px-4 py-2 bg-[#E2B042] text-slate-950 text-xs font-bold uppercase rounded-xl hover:bg-[#D69E2E] cursor-pointer"
+                  >
+                    + Cadastrar Primeiro Editor
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                {editoresFiltrados.map((ed) => (
+                  <div
+                    key={ed.id}
+                    className={`bg-surface-card border rounded-xl p-5 flex flex-col justify-between gap-4 transition-all shadow-2xs ${
+                      ed.status === "ativo"
+                        ? "border-outline-variant hover:border-[#E2B042]/60"
+                        : "border-outline-variant opacity-80"
+                    }`}
+                  >
+                    <div className="space-y-3.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1 min-w-0">
+                          <h3 className="font-bold text-on-surface text-base truncate">{ed.nome}</h3>
+                          <div className="text-xs text-on-surface-variant flex items-center gap-1.5 truncate">
+                            <span>✉️</span>
+                            <span className="truncate">{ed.email}</span>
+                          </div>
+                          {ed.telefone && (
+                            <div className="text-xs text-on-surface-variant flex items-center gap-1.5">
+                              <span>📱</span>
+                              <span>{ed.telefone}</span>
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 text-[10px] font-bold uppercase rounded-full shrink-0 border ${
+                            ed.status === "ativo"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                              : "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/35"
+                          }`}
+                        >
+                          {ed.status}
+                        </span>
                       </div>
-                      {ed.telefone && (
-                        <div className="text-xs text-gray-400 flex items-center gap-1">
-                          <span>📱</span>
-                          <span>{ed.telefone}</span>
+
+                      {/* Sinalização Contratual & Remuneração */}
+                      <div>
+                        {ed.isento_contrato ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-500/15 text-indigo-800 dark:text-indigo-200 border border-indigo-400/40">
+                            <span>🛡️</span>
+                            <span>Não necessita contrato • Não remunerado</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-surface-low text-on-surface-variant border border-outline-variant">
+                            <span>📄</span>
+                            <span>Prestador remunerado • Requer contrato</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Métricas de Produção */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-[#E2B042] border border-amber-500/30 font-semibold">
+                          📦 {Number(ed.demandas_abertas || 0)} em aberto
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold">
+                          ✅ {Number(ed.demandas_concluidas || 0)} entregues
+                        </span>
+                      </div>
+
+                      {/* Financeiro & PIX */}
+                      {ed.isento_contrato ? (
+                        <div className="bg-indigo-500/10 border border-indigo-400/30 rounded-lg p-3 space-y-1 text-xs">
+                          <div className="flex justify-between items-center text-indigo-800 dark:text-indigo-200">
+                            <span>Remuneração:</span>
+                            <strong className="font-mono">R$ 0,00 (Isento)</strong>
+                          </div>
+                          <div className="flex justify-between items-center text-indigo-700/85 dark:text-indigo-300/90">
+                            <span>Contrato de Edição:</span>
+                            <strong className="font-semibold">Dispensado (não gerar)</strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="bg-surface-low border border-outline-variant rounded-lg p-3 space-y-1.5 text-xs">
+                          <div className="flex justify-between items-center text-on-surface-variant">
+                            <span>Valor Padrão / Corte:</span>
+                            <strong className="text-emerald-700 dark:text-[#34D399] font-mono">
+                              R$ {Number(ed.valor_padrao || 80).toFixed(2).replace(".", ",")}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between items-center gap-2 text-on-surface-variant">
+                            <span>Chave PIX:</span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <strong className="text-on-surface font-mono truncate max-w-[150px]">
+                                {ed.chave_pix || "Não informada"}
+                              </strong>
+                              {ed.chave_pix && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyPix(ed.chave_pix!)}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-surface-card border border-outline-variant text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0"
+                                  title="Copiar Chave PIX"
+                                >
+                                  📋
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       )}
+
+                      {ed.observacoes && (
+                        <p className="text-xs text-on-surface-variant italic">&ldquo;{ed.observacoes}&rdquo;</p>
+                      )}
                     </div>
-                    <span
-                      className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded ${
-                        ed.status === "ativo"
-                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                          : "bg-red-500/10 text-red-400 border border-red-500/20"
-                      }`}
-                    >
-                      {ed.status}
-                    </span>
-                  </div>
 
-                  <div className="bg-[#111622] rounded-lg p-3 space-y-1 text-xs">
-                    <div className="flex justify-between text-gray-400">
-                      <span>Valor Padrão / Corte:</span>
-                      <strong className="text-[#34D399] font-mono">
-                        R$ {Number(ed.valor_padrao || 80).toFixed(2).replace(".", ",")}
-                      </strong>
+                    {/* Barra de Ações CRUD */}
+                    <div className="pt-3 border-t border-outline-variant flex flex-wrap items-center justify-between gap-2">
+                      {ed.telefone ? (
+                        <a
+                          href={`https://wa.me/${formatPhoneForWa(ed.telefone)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-semibold text-emerald-700 dark:text-[#22C55E] hover:underline flex items-center gap-1"
+                        >
+                          <span>💬</span>
+                          <span>WhatsApp</span>
+                        </a>
+                      ) : (
+                        <span className="text-xs text-on-surface-variant">Sem WhatsApp</span>
+                      )}
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={togglingEditorId === ed.id}
+                          onClick={() => handleToggleEditorStatus(ed)}
+                          className="px-2.5 py-1.5 bg-surface-low hover:bg-surface-card border border-outline-variant text-[11px] font-semibold text-on-surface-variant hover:text-on-surface rounded-lg transition-all cursor-pointer disabled:opacity-50"
+                          title={ed.status === "ativo" ? "Inativar editor" : "Reativar editor"}
+                        >
+                          {togglingEditorId === ed.id
+                            ? "..."
+                            : ed.status === "ativo"
+                            ? "⏸️ Inativar"
+                            : "▶️ Ativar"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingEditor(ed);
+                            setFormEditorNome(ed.nome);
+                            setFormEditorEmail(ed.email);
+                            setFormEditorTelefone(ed.telefone || "");
+                            setFormEditorPix(ed.chave_pix || "");
+                            setFormEditorValor(ed.isento_contrato ? 0 : ed.valor_padrao || 80);
+                            setFormEditorStatus(ed.status);
+                            setFormEditorIsentoContrato(Boolean(ed.isento_contrato));
+                            setFormEditorObs(ed.observacoes || "");
+                            setIsEditorModalOpen(true);
+                          }}
+                          className="px-2.5 py-1.5 bg-surface-low hover:bg-[#E2B042]/15 border border-outline-variant hover:border-[#E2B042] text-[11px] font-semibold text-on-surface rounded-lg transition-all cursor-pointer"
+                          title="Editar dados do editor"
+                        >
+                          ✏️ Editar
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={deletingEditorId === ed.id}
+                          onClick={() => handleDeleteEditor(ed)}
+                          className="px-2 py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-[11px] font-semibold text-red-700 dark:text-red-300 rounded-lg transition-all cursor-pointer disabled:opacity-50"
+                          title="Excluir editor"
+                        >
+                          {deletingEditorId === ed.id ? "..." : "🗑️"}
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-gray-400">
-                      <span>Chave PIX:</span>
-                      <strong className="text-white font-mono truncate max-w-[150px]">
-                        {ed.chave_pix || "Não informada"}
-                      </strong>
-                    </div>
                   </div>
-
-                  {ed.observacoes && (
-                    <p className="text-xs text-gray-400 italic">&ldquo;{ed.observacoes}&rdquo;</p>
-                  )}
-
-                  <div className="pt-2 border-t border-[#2D3142] flex items-center justify-between">
-                    {ed.telefone ? (
-                      <a
-                        href={`https://wa.me/${formatPhoneForWa(ed.telefone)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs text-[#22C55E] hover:underline flex items-center gap-1"
-                      >
-                        <span>💬</span>
-                        <span>Abrir WhatsApp</span>
-                      </a>
-                    ) : (
-                      <span className="text-xs text-gray-500">Sem telefone</span>
-                    )}
-
-                    <button
-                      onClick={() => {
-                        setEditingEditor(ed);
-                        setFormEditorNome(ed.nome);
-                        setFormEditorEmail(ed.email);
-                        setFormEditorTelefone(ed.telefone || "");
-                        setFormEditorPix(ed.chave_pix || "");
-                        setFormEditorValor(ed.valor_padrao || 80);
-                        setFormEditorStatus(ed.status);
-                        setFormEditorObs(ed.observacoes || "");
-                        setIsEditorModalOpen(true);
-                      }}
-                      className="px-3 py-1.5 bg-[#111622] hover:bg-[#222736] border border-[#2D3142] text-xs font-semibold text-gray-300 hover:text-white rounded-lg transition-all"
-                    >
-                      Editar Dados
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
@@ -1605,12 +2059,19 @@ export default function GestaoEditoresPage() {
                   </label>
                   <select
                     value={formEditorId}
-                    onChange={(e) => setFormEditorId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setFormEditorId(nextId);
+                      const chosen = editores.find((ed) => ed.id === nextId);
+                      if (chosen) {
+                        setFormValor(chosen.isento_contrato ? 0 : Number(chosen.valor_padrao ?? 80));
+                      }
+                    }}
                     className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
                   >
                     {editores.map((ed) => (
                       <option key={ed.id} value={ed.id}>
-                        {ed.nome} ({ed.email})
+                        {ed.nome} {ed.isento_contrato ? "— 🛡️ Não remunerado / Isento de contrato" : `(${ed.email})`}
                       </option>
                     ))}
                   </select>
@@ -1780,15 +2241,16 @@ export default function GestaoEditoresPage() {
       {/* MODAL: CADASTRO / EDIÇÃO DE EDITOR */}
       {/* ============================================================ */}
       {isEditorModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#1A1D29] border border-[#2D3142] rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#2D3142] pb-3">
-              <h3 className="text-base font-bold text-white">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-surface-card border border-outline-variant rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-outline-variant pb-3">
+              <h3 className="text-base font-bold text-on-surface">
                 {editingEditor ? "Editar Dados do Editor" : "Cadastrar Novo Editor"}
               </h3>
               <button
+                type="button"
                 onClick={() => setIsEditorModalOpen(false)}
-                className="text-gray-400 hover:text-white text-lg cursor-pointer"
+                className="text-on-surface-variant hover:text-on-surface text-lg cursor-pointer"
               >
                 ✕
               </button>
@@ -1796,7 +2258,7 @@ export default function GestaoEditoresPage() {
 
             <form onSubmit={handleSaveEditor} className="space-y-3 text-xs">
               <div>
-                <label className="block text-gray-400 uppercase font-bold text-[10px] mb-1">
+                <label className="block text-on-surface-variant uppercase font-bold text-[10px] mb-1">
                   Nome Completo *
                 </label>
                 <input
@@ -1805,12 +2267,12 @@ export default function GestaoEditoresPage() {
                   placeholder="Ex: Cleiton Alberto de Souza Cruz"
                   value={formEditorNome}
                   onChange={(e) => setFormEditorNome(e.target.value)}
-                  className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
+                  className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
                 />
               </div>
 
               <div>
-                <label className="block text-gray-400 uppercase font-bold text-[10px] mb-1">
+                <label className="block text-on-surface-variant uppercase font-bold text-[10px] mb-1">
                   E-mail para Notificações *
                 </label>
                 <input
@@ -1819,13 +2281,39 @@ export default function GestaoEditoresPage() {
                   placeholder="exemplo@gmail.com"
                   value={formEditorEmail}
                   onChange={(e) => setFormEditorEmail(e.target.value)}
-                  className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
+                  className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
                 />
               </div>
 
+              {/* Sinalização: Gestor / Não Remunerado / Isento de Contrato */}
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-indigo-500/10 border border-indigo-400/35 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formEditorIsentoContrato}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFormEditorIsentoContrato(checked);
+                    if (checked) {
+                      setFormEditorValor(0);
+                    } else if (formEditorValor === 0) {
+                      setFormEditorValor(80);
+                    }
+                  }}
+                  className="mt-0.5 w-4 h-4 rounded text-[#E2B042] cursor-pointer shrink-0"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                    🛡️ Gestor / Não Remunerado — Não necessita gerar contrato
+                  </div>
+                  <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300/80 leading-snug">
+                    Zera a remuneração (R$ 0,00), dispensa geração de contrato de prestação de serviços e torna a chave PIX opcional.
+                  </p>
+                </div>
+              </label>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-gray-400 uppercase font-bold text-[10px] mb-1">
+                  <label className="block text-on-surface-variant uppercase font-bold text-[10px] mb-1">
                     WhatsApp (com DDD)
                   </label>
                   <input
@@ -1833,45 +2321,47 @@ export default function GestaoEditoresPage() {
                     placeholder="11999999999"
                     value={formEditorTelefone}
                     onChange={(e) => setFormEditorTelefone(e.target.value)}
-                    className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
+                    className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-gray-400 uppercase font-bold text-[10px] mb-1">
+                  <label className="block text-on-surface-variant uppercase font-bold text-[10px] mb-1">
                     Valor Padrão (R$)
                   </label>
                   <input
                     type="number"
                     step="0.01"
-                    value={formEditorValor}
+                    min="0"
+                    disabled={formEditorIsentoContrato}
+                    value={formEditorIsentoContrato ? 0 : formEditorValor}
                     onChange={(e) => setFormEditorValor(Number(e.target.value))}
-                    className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
+                    className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042] disabled:opacity-55 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-gray-400 uppercase font-bold text-[10px] mb-1">
-                  Chave PIX para Liquidação
+                <label className="block text-on-surface-variant uppercase font-bold text-[10px] mb-1">
+                  Chave PIX para Liquidação {formEditorIsentoContrato ? "(Opcional — não remunerado)" : ""}
                 </label>
                 <input
                   type="text"
-                  placeholder="CPF, E-mail ou Telefone"
+                  placeholder="CPF, E-mail, Telefone ou Chave Aleatória"
                   value={formEditorPix}
                   onChange={(e) => setFormEditorPix(e.target.value)}
-                  className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
+                  className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
                 />
               </div>
 
               <div>
-                <label className="block text-gray-400 uppercase font-bold text-[10px] mb-1">
+                <label className="block text-on-surface-variant uppercase font-bold text-[10px] mb-1">
                   Status
                 </label>
                 <select
                   value={formEditorStatus}
                   onChange={(e) => setFormEditorStatus(e.target.value as "ativo" | "inativo")}
-                  className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
+                  className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
                 >
                   <option value="ativo">Ativo</option>
                   <option value="inativo">Inativo</option>
@@ -1879,15 +2369,15 @@ export default function GestaoEditoresPage() {
               </div>
 
               <div>
-                <label className="block text-gray-400 uppercase font-bold text-[10px] mb-1">
+                <label className="block text-on-surface-variant uppercase font-bold text-[10px] mb-1">
                   Observações
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="Ex: Especialista em cortes dinâmicos..."
+                  placeholder="Ex: Especialista em cortes dinâmicos, canais habituais..."
                   value={formEditorObs}
                   onChange={(e) => setFormEditorObs(e.target.value)}
-                  className="w-full bg-[#111622] border border-[#2D3142] text-xs text-white rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
+                  className="w-full bg-surface-low border border-outline-variant text-xs text-on-surface rounded-lg p-2.5 focus:outline-none focus:border-[#E2B042]"
                 />
               </div>
 
@@ -1895,16 +2385,16 @@ export default function GestaoEditoresPage() {
                 <button
                   type="button"
                   onClick={() => setIsEditorModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-gray-400 hover:text-white transition-all cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-on-surface-variant hover:text-on-surface transition-all cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={salvandoEditor}
-                  className="px-5 py-2.5 bg-[#E2B042] text-black font-bold uppercase rounded-xl hover:bg-[#d69e2e] transition-all cursor-pointer shadow-md disabled:opacity-50"
+                  className="px-5 py-2.5 bg-[#E2B042] text-slate-950 font-extrabold uppercase rounded-xl hover:bg-[#D69E2E] transition-all cursor-pointer shadow-sm disabled:opacity-50"
                 >
-                  {salvandoEditor ? "Salvando..." : "Salvar Editor"}
+                  {salvandoEditor ? "Salvando..." : editingEditor ? "Atualizar Editor" : "Cadastrar Editor"}
                 </button>
               </div>
             </form>

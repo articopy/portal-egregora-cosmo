@@ -45,8 +45,14 @@ export async function GET(req: Request) {
           (toBool(d.check_transcricao) && toBool(d.check_aprovado_criador))
       );
 
+      const isIsento = toBool(editor.isento_contrato);
       const qtdVideos = concluidas.length;
-      const valorTotal = concluidas.reduce((acc, curr) => acc + (Number(curr.valor) || 80), 0);
+      const valorTotal = isIsento
+        ? 0
+        : concluidas.reduce(
+            (acc, curr) => acc + (curr.valor !== null && curr.valor !== undefined ? Number(curr.valor) : 80),
+            0
+          );
 
       const fechamento = await queryOne<any>(
         `SELECT * FROM fechamentos_editores WHERE editor_id = ? AND mes_competencia = ? LIMIT 1`,
@@ -54,7 +60,11 @@ export async function GET(req: Request) {
       );
 
       return NextResponse.json({
-        editor,
+        editor: {
+          ...editor,
+          valor_padrao: isIsento ? 0 : Number(editor.valor_padrao ?? 80),
+          isento_contrato: isIsento,
+        },
         mes_competencia: mesCompetencia,
         qtd_videos: qtdVideos,
         valor_total: valorTotal,
@@ -62,11 +72,11 @@ export async function GET(req: Request) {
           id: c.id,
           titulo: c.titulo,
           canal: c.canal_nome || "Canal Parceiro",
-          valor: Number(c.valor) || 80,
+          valor: isIsento ? 0 : c.valor !== null && c.valor !== undefined ? Number(c.valor) : 80,
           concluido_em: c.concluido_em || c.created_at,
         })),
         fechamento: fechamento || {
-          status_pagamento: "PENDENTE",
+          status_pagamento: isIsento ? "ISENTO" : "PENDENTE",
           pago_em: null,
           comprovante_url: null,
           observacoes: null,
@@ -96,16 +106,26 @@ export async function GET(req: Request) {
             d.status === "PUBLICADO" ||
             (toBool(d.check_transcricao) && toBool(d.check_aprovado_criador)))
       );
+      const isIsento = toBool(ed.isento_contrato);
       const qtd = demEd.length;
-      const total = demEd.reduce((acc, curr) => acc + (Number(curr.valor) || 80), 0);
+      const total = isIsento
+        ? 0
+        : demEd.reduce(
+            (acc, curr) => acc + (curr.valor !== null && curr.valor !== undefined ? Number(curr.valor) : 80),
+            0
+          );
       const fech = todosFechamentos.find((f) => f.editor_id === ed.id);
 
       return {
-        editor: ed,
+        editor: {
+          ...ed,
+          valor_padrao: isIsento ? 0 : Number(ed.valor_padrao ?? 80),
+          isento_contrato: isIsento,
+        },
         mes_competencia: mesCompetencia,
         qtd_videos: qtd,
         valor_total: total,
-        status_pagamento: fech?.status_pagamento || "PENDENTE",
+        status_pagamento: isIsento ? "ISENTO" : fech?.status_pagamento || "PENDENTE",
         pago_em: fech?.pago_em || null,
         extrato_enviado_em: fech?.extrato_enviado_em || null,
       };

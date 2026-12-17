@@ -107,7 +107,7 @@ export async function POST(
        VALUES (?, 'PAUTAS_V2', ?, ?, ?)`,
       [
         newId(),
-        `[Ponte Edição] Pauta "${pauta.titulo}" de "${condomino.nome_comercial}" marcada como gravada e enviada para /gestao-editores (Demanda ${demandaId}).`,
+        `[Ponte Edição & Otimizador] Pauta "${pauta.titulo}" de "${condomino.nome_comercial}" marcada como gravada, registrada na fila de /gestao-editores (Demanda ${demandaId}) e disponível no /otimizador-youtube.`,
         user.email,
         nowSql,
       ]
@@ -117,7 +117,7 @@ export async function POST(
       status: "ok",
       pautaId,
       demanda_edicao_id: demandaId,
-      message: "🎬 Pauta marcada como gravada e card criado na esteira de edição (BRUTOS_DISPONIVEIS)!",
+      message: "🎬 Pauta marcada como gravada, enviada para a Esteira de Edição e registrada no Otimizador YouTube!",
     });
   } catch (err: any) {
     console.error("[POST /api/condominos/[id]/pautas-v2/[pautaId]/enviar-edicao]", err);

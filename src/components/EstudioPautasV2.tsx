@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { LaboratorioRoteiros } from "@/components/LaboratorioRoteiros";
 
 interface TitleOption {
@@ -31,21 +31,16 @@ interface PautaV2 {
   created_at: string;
 }
 
-function formatCreatorEdicaoStage(status?: string | null): { label: string; step: number; badgeClass: string } {
-  switch (status) {
-    case "BRUTOS_DISPONIVEIS":
-      return { label: "1/5 • Brutos recebidos", step: 1, badgeClass: "bg-slate-700/60 text-slate-200 border-slate-500/40" };
-    case "EM_EDICAO":
-      return { label: "2/5 • Em edição", step: 2, badgeClass: "bg-blue-500/20 text-blue-200 border-blue-400/40" };
-    case "AJUSTES_REVISAO":
-      return { label: "3/5 • Em ajustes / revisão", step: 3, badgeClass: "bg-[#E2B042]/20 text-[#E2B042] border-[#E2B042]/40" };
-    case "PRONTO_PUBLICACAO":
-      return { label: "4/5 • Pronto p/ publicar", step: 4, badgeClass: "bg-indigo-500/20 text-indigo-200 border-indigo-400/40" };
-    case "PUBLICADO":
-      return { label: "5/5 • Publicado no YouTube 🎉", step: 5, badgeClass: "bg-[#38A169]/25 text-[#38A169] border-[#38A169]/50" };
-    default:
-      return { label: "Na fila de edição", step: 1, badgeClass: "bg-purple-500/20 text-purple-200 border-purple-400/40" };
-  }
+interface CycleSummary {
+  id: string;
+  competencia: string;
+  status: string;
+  total_pautas?: number;
+  longs_count?: number;
+  shorts_count?: number;
+  ready_count?: number;
+  recorded_count?: number;
+  published_count?: number;
 }
 
 interface CatalogLongVideo {
@@ -59,14 +54,89 @@ interface EstudioPautasV2Props {
   creatorName: string;
 }
 
+const SHORT_MONTHS_PT = [
+  "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+  "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+];
+
+const FULL_MONTHS_PT = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+];
+
 function getCurrentCompetencia(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function shiftCompetencia(comp: string, deltaMonths: number): string {
+  const [yStr, mStr] = comp.split("-");
+  const y = Number(yStr) || new Date().getFullYear();
+  const m = Number(mStr) || new Date().getMonth() + 1;
+  const d = new Date(y, m - 1 + deltaMonths, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function formatShortMonth(comp: string): string {
+  const [yStr, mStr] = comp.split("-");
+  const mIdx = (Number(mStr) || 1) - 1;
+  const shortYear = String(yStr || "").slice(-2);
+  return `${SHORT_MONTHS_PT[mIdx] || mStr}/${shortYear}`;
+}
+
+function formatFullMonth(comp: string): string {
+  const [yStr, mStr] = comp.split("-");
+  const mIdx = (Number(mStr) || 1) - 1;
+  return `${FULL_MONTHS_PT[mIdx] || mStr} de ${yStr}`;
+}
+
+function formatCreatorEdicaoStage(status?: string | null): { label: string; step: number; badgeClass: string } {
+  switch (status) {
+    case "BRUTOS_DISPONIVEIS":
+      return {
+        label: "1/5 • Brutos recebidos",
+        step: 1,
+        badgeClass: "bg-slate-500/15 text-slate-700 dark:text-slate-200 border-slate-400/40",
+      };
+    case "EM_EDICAO":
+      return {
+        label: "2/5 • Em edição",
+        step: 2,
+        badgeClass: "bg-blue-500/15 text-blue-700 dark:text-blue-200 border-blue-400/40",
+      };
+    case "AJUSTES_REVISAO":
+      return {
+        label: "3/5 • Em ajustes / revisão",
+        step: 3,
+        badgeClass: "bg-amber-500/15 text-amber-800 dark:text-[#E2B042] border-amber-400/40",
+      };
+    case "PRONTO_PUBLICACAO":
+      return {
+        label: "4/5 • Pronto p/ publicar",
+        step: 4,
+        badgeClass: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 border-indigo-400/40",
+      };
+    case "PUBLICADO":
+      return {
+        label: "5/5 • Publicado no YouTube 🎉",
+        step: 5,
+        badgeClass: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40",
+      };
+    default:
+      return {
+        label: "Na fila de edição",
+        step: 1,
+        badgeClass: "bg-purple-500/15 text-purple-700 dark:text-purple-200 border-purple-400/40",
+      };
+  }
+}
+
 export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props) {
   const [competencia, setCompetencia] = useState<string>(getCurrentCompetencia());
-  const [availableCycles, setAvailableCycles] = useState<Array<{ id: string; competencia: string; status: string }>>([]);
+  const [monthWindowStart, setMonthWindowStart] = useState<string>(() =>
+    shiftCompetencia(getCurrentCompetencia(), -1)
+  );
+  const [availableCycles, setAvailableCycles] = useState<CycleSummary[]>([]);
   const [cycle, setCycle] = useState<any>(null);
   const [longs, setLongs] = useState<PautaV2[]>([]);
   const [shorts, setShorts] = useState<PautaV2[]>([]);
@@ -75,8 +145,8 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  const [activeFormat, setActiveFormat] = useState<"all" | "long_4_month" | "short_12_month">("long_4_month");
-  const [viewMode, setViewMode] = useState<"kanban" | "grade">("kanban");
+  const [activeFormat, setActiveFormat] = useState<"all" | "long_4_month" | "short_12_month">("all");
+  const [viewMode, setViewMode] = useState<"calendario" | "kanban" | "grade">("calendario");
   const [showLegacyLab, setShowLegacyLab] = useState(false);
 
   // Modal Nova Ideia Original (Copiloto IA)
@@ -128,6 +198,28 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
     fetchPautas();
   }, [fetchPautas]);
 
+  // Janela de 6 meses para o Calendário Editorial — Competências
+  const calendarWindowMonths = useMemo(() => {
+    return Array.from({ length: 6 }, (_, idx) => shiftCompetencia(monthWindowStart, idx));
+  }, [monthWindowStart]);
+
+  const cycleByMonth = useMemo(() => {
+    const map = new Map<string, CycleSummary>();
+    for (const c of availableCycles) {
+      map.set(c.competencia, c);
+    }
+    return map;
+  }, [availableCycles]);
+
+  const openNewIdeaModal = (preset?: { formato?: "long_4_month" | "short_12_month"; semana?: number }) => {
+    setLastCopilotResult(null);
+    setPitchTitulo("");
+    setPitchIdeia("");
+    if (preset?.formato) setPitchFormato(preset.formato);
+    if (preset?.semana) setPitchSemana(preset.semana);
+    setPitchModalOpen(true);
+  };
+
   const handleSubmitPitch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pitchTitulo.trim() || !pitchIdeia.trim()) return;
@@ -150,7 +242,6 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Falha ao avaliar ideia no Copiloto.");
       setLastCopilotResult(data);
-      setActiveFormat(pitchFormato);
       showToast(data.message || "Ideia processada pelo Copiloto!");
       await fetchPautas();
     } catch (err: any) {
@@ -225,7 +316,7 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
 
   const handleSendToEditing = async (pauta: PautaV2) => {
     if (pauta.demanda_edicao_id) return;
-    if (!window.confirm(`Confirmar que "${pauta.titulo}" já foi gravado e abrir card na Esteira de Edição?`)) {
+    if (!window.confirm(`Confirmar que "${pauta.titulo}" já foi gravado e enviar para a Esteira de Edição + Otimizador?`)) {
       return;
     }
     setSendingEditId(pauta.id);
@@ -238,7 +329,7 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao enviar para edição.");
-      showToast(data.message || "🎬 Enviado para edição!");
+      showToast(data.message || "🎬 Enviado para edição e registrado no Otimizador!");
       await fetchPautas();
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -250,13 +341,29 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
   const statusBadge = (status: PautaV2["status"]) => {
     switch (status) {
       case "approved":
-        return <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[#38A169]/20 text-[#38A169] border border-[#38A169]/40">LIBERADA P/ GRAVAR</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 whitespace-nowrap">
+            LIBERADA P/ GRAVAR
+          </span>
+        );
       case "recorded":
-        return <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40">🎬 NA EDIÇÃO</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-200 border border-purple-500/35 whitespace-nowrap">
+            🎬 NA EDIÇÃO
+          </span>
+        );
       case "production_review":
-        return <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[#E2B042]/20 text-[#E2B042] border border-[#E2B042]/40">⏳ REVISÃO PRODUÇÃO</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/15 text-amber-800 dark:text-[#E2B042] border border-amber-500/35 whitespace-nowrap">
+            ⏳ EM REVISÃO
+          </span>
+        );
       default:
-        return <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-gray-700/40 text-gray-300 border border-gray-600/40">{status.toUpperCase()}</span>;
+        return (
+          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-surface-low text-on-surface-variant border border-outline-variant whitespace-nowrap">
+            {status.toUpperCase()}
+          </span>
+        );
     }
   };
 
@@ -268,65 +375,171 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
       ? longs
       : shorts;
 
+  const totalRecorded = allVisiblePautas.filter((p) => p.status === "recorded").length;
+  const totalApproved = allVisiblePautas.filter((p) => p.status === "approved").length;
+
   const kanbanReviewItems = activeList.filter(
     (p) => p.status === "production_review" || p.status === "creator_review"
   );
   const kanbanReadyItems = activeList.filter((p) => p.status === "approved");
   const kanbanRecordedItems = activeList.filter((p) => p.status === "recorded");
 
+  // Render card compacto e escaneável para o Calendário Semanal (4 Semanas)
+  const renderCalendarCard = (pauta: PautaV2, isLong: boolean) => {
+    const edicaoStage = pauta.demanda_edicao_id
+      ? formatCreatorEdicaoStage(pauta.demanda_edicao_status)
+      : null;
+
+    return (
+      <div
+        key={pauta.id}
+        className={`rounded-xl border transition-all p-4 flex flex-col justify-between gap-3 ${
+          isLong
+            ? "bg-amber-50/40 dark:bg-[#E2B042]/[0.06] border-[#E2B042]/45 hover:border-[#E2B042]"
+            : "bg-surface-card border-outline-variant hover:border-[#E2B042]/60"
+        }`}
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <span
+              className={`px-2 py-0.5 text-[10px] font-bold rounded-md border whitespace-nowrap ${
+                isLong
+                  ? "bg-[#E2B042]/20 text-amber-900 dark:text-[#E2B042] border-[#E2B042]/40"
+                  : "bg-surface-low text-on-surface-variant border-outline-variant"
+              }`}
+            >
+              {isLong ? "🎬 VÍDEO LONGO" : "⚡ SHORT"}
+            </span>
+            {statusBadge(pauta.status)}
+          </div>
+
+          <h4 className="text-sm font-bold text-on-surface leading-snug">{pauta.titulo}</h4>
+
+          <p className="text-xs text-on-surface-variant line-clamp-3 leading-relaxed">
+            {pauta.sinopse}
+          </p>
+
+          {pauta.gancho_inicial && (
+            <div className="bg-surface-low border border-outline-variant rounded-lg px-2.5 py-2 text-[11px] text-on-surface-variant italic line-clamp-2">
+              <span className="font-bold not-italic text-amber-800 dark:text-[#E2B042]">Gancho: </span>
+              &ldquo;{pauta.gancho_inicial}&rdquo;
+            </div>
+          )}
+
+          {pauta.formato === "short_12_month" && pauta.referenced_youtube_video_id && (
+            <div className="bg-purple-500/10 border border-purple-500/25 rounded-lg px-2.5 py-1.5 text-[10px] text-purple-800 dark:text-purple-200 flex items-center justify-between gap-2">
+              <span className="truncate">
+                🔗 {pauta.referenced_video_title || pauta.referenced_youtube_video_id}
+              </span>
+              {pauta.referenced_youtube_video_id !== "CATALOGO_PENDENTE" && (
+                <a
+                  href={`https://youtube.com/watch?v=${pauta.referenced_youtube_video_id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-amber-800 dark:text-[#E2B042] font-bold underline shrink-0"
+                >
+                  Ver
+                </a>
+              )}
+            </div>
+          )}
+
+          {edicaoStage && (
+            <div className="space-y-1 pt-0.5">
+              <div className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${edicaoStage.badgeClass}`}>
+                🎞️ {edicaoStage.label}
+              </div>
+              <div className="w-full h-1.5 bg-surface-low rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-[#E2B042] to-emerald-500 transition-all"
+                  style={{ width: `${(edicaoStage.step / 5) * 100}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="pt-2.5 border-t border-outline-variant flex flex-wrap gap-1.5">
+          {pauta.roteiro_markdown ? (
+            <button
+              type="button"
+              onClick={() => openScriptModal(pauta)}
+              className="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#E2B042] text-slate-950 hover:bg-[#D69E2E] transition-colors cursor-pointer"
+            >
+              📖 Roteiro & Teleprompter
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={generatingScriptId === pauta.id}
+              onClick={() => handleGenerateScript(pauta)}
+              className="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-surface-low text-amber-800 dark:text-[#E2B042] border border-[#E2B042]/45 hover:bg-[#E2B042] hover:text-slate-950 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {generatingScriptId === pauta.id ? "⏳ Gerando..." : "📝 Gerar Roteiro"}
+            </button>
+          )}
+
+          {pauta.status === "approved" && (
+            <button
+              type="button"
+              disabled={sendingEditId === pauta.id}
+              onClick={() => handleSendToEditing(pauta)}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {sendingEditId === pauta.id ? "..." : "🎬 Enviar p/ Edição"}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-5">
-      {/* Header do Estúdio V2 */}
-      <div className="bg-[#1A1D29] border border-[#E2B042]/30 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xl">✨</span>
-            <h3 className="text-lg font-bold tracking-wide text-[#E2B042]">
-              Estúdio de Pautas & Roteiros IA — {creatorName}
+      {/* HEADER LIMPO EM LARGURA TOTAL */}
+      <div className="bg-surface-card border border-outline-variant rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-2xs">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xl" aria-hidden="true">✨</span>
+            <h3 className="font-display text-lg sm:text-xl font-bold tracking-tight text-on-surface">
+              Estúdio de Pautas & Roteiros IA —{" "}
+              <span className="text-amber-700 dark:text-[#E2B042]">{creatorName}</span>
             </h3>
-            <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[#E2B042]/15 text-[#E2B042] border border-[#E2B042]/30">
-              V2 • 4 LONGOS + 12 SHORTS
+            <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-[#E2B042]/15 text-amber-900 dark:text-[#E2B042] border border-[#E2B042]/35 whitespace-nowrap">
+              V2 • 4 Longos + 12 Shorts
             </span>
           </div>
-          <p className="text-xs text-gray-400 mt-1">
-            Sua grade mensal pronta para gravar, com Copiloto IA para ideias próprias, Teleprompter e envio em 1 clique para edição.
+          <p className="text-xs text-on-surface-variant mt-1">
+            Acompanhe seu calendário mensal, gere roteiros prontos para Teleprompter e envie vídeos gravados em 1 clique para Edição e Otimizador.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <input
-            type="month"
-            value={competencia}
-            onChange={(e) => setCompetencia(e.target.value)}
-            className="bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2 focus:border-[#E2B042] outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
-            onClick={() => {
-              setLastCopilotResult(null);
-              setPitchTitulo("");
-              setPitchIdeia("");
-              setPitchModalOpen(true);
-            }}
-            className="px-4 py-2 rounded-lg text-xs font-bold bg-[#E2B042] text-[#111622] hover:bg-[#D69E2E] transition-colors cursor-pointer flex items-center gap-1.5"
+            type="button"
+            onClick={() => openNewIdeaModal()}
+            className="px-4 py-2.5 rounded-xl text-xs font-bold bg-[#E2B042] text-slate-950 hover:bg-[#D69E2E] transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
           >
-            <span>💡</span> Nova Ideia Original
+            <span>💡</span>
+            <span>Nova Ideia Original</span>
           </button>
           <button
+            type="button"
             onClick={() => setShowLegacyLab((prev) => !prev)}
-            className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#111622] text-gray-300 border border-gray-700 hover:border-[#E2B042]/50 transition-colors cursor-pointer"
+            className="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-surface-low text-on-surface-variant border border-outline-variant hover:text-on-surface hover:border-[#E2B042]/50 transition-colors cursor-pointer"
           >
-            {showLegacyLab ? "Voltar ao Estúdio V2" : "Histórico Legado (v1)"}
+            {showLegacyLab ? "← Voltar ao Estúdio V2" : "Histórico Legado (v1)"}
           </button>
         </div>
       </div>
 
       {toastMsg && (
-        <div className="bg-[#38A169]/20 border border-[#38A169]/50 text-emerald-200 px-4 py-3 rounded-xl text-xs font-medium">
+        <div className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-800 dark:text-emerald-200 px-4 py-3 rounded-xl text-xs font-semibold">
           {toastMsg}
         </div>
       )}
       {errorMsg && (
-        <div className="bg-[#E53E3E]/20 border border-[#E53E3E]/50 text-red-200 px-4 py-3 rounded-xl text-xs">
+        <div className="bg-red-500/15 border border-red-500/40 text-red-700 dark:text-red-200 px-4 py-3 rounded-xl text-xs font-medium">
           ⚠️ {errorMsg}
         </div>
       )}
@@ -335,103 +548,317 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
         <LaboratorioRoteiros creatorId={creatorId} creatorName={creatorName} />
       ) : (
         <>
-          {/* Seletor de Ciclos disponíveis + Abas Longos / Shorts + Alternador Kanban / Grade */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex bg-[#1A1D29] border border-gray-800 rounded-xl p-1 gap-1">
+          {/* CALENDÁRIO EDITORIAL — COMPETÊNCIAS (FAIXA HORIZONTAL INTUITIVA DE 6 MESES) */}
+          <div className="bg-surface-card border border-outline-variant rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-amber-800 dark:text-[#E2B042] flex items-center gap-1.5">
+                  <span>📆</span>
+                  <span>Calendário Editorial — Competências</span>
+                </span>
+                <span className="text-xs text-on-surface-variant">
+                  Selecione um mês para visualizar sua grade semanal de gravações
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="hidden md:flex items-center gap-1.5 text-[10px]">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-semibold">
+                    🟢 Prontas p/ Gravar
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-700 dark:text-purple-200 border border-purple-500/30 font-semibold">
+                    🟣 Na Edição
+                  </span>
+                </div>
+
+                <div className="inline-flex items-center gap-1 bg-surface-low border border-outline-variant rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setMonthWindowStart((prev) => shiftCompetencia(prev, -3))}
+                    className="px-2 py-1 text-xs font-bold text-on-surface-variant hover:text-on-surface rounded-md cursor-pointer"
+                    title="Meses anteriores"
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cur = getCurrentCompetencia();
+                      setCompetencia(cur);
+                      setMonthWindowStart(shiftCompetencia(cur, -1));
+                    }}
+                    className="px-2 py-1 text-[11px] font-semibold text-on-surface-variant hover:text-on-surface rounded-md cursor-pointer"
+                  >
+                    Mês Atual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMonthWindowStart((prev) => shiftCompetencia(prev, 3))}
+                    className="px-2 py-1 text-xs font-bold text-on-surface-variant hover:text-on-surface rounded-md cursor-pointer"
+                    title="Próximos meses"
+                  >
+                    →
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {calendarWindowMonths.map((mComp) => {
+                const info = cycleByMonth.get(mComp);
+                const isActive = mComp === competencia;
+                const totalPautas = info?.total_pautas || 0;
+                const longsCount = info?.longs_count || 0;
+                const shortsCount = info?.shorts_count || 0;
+                const recordedCount = info?.recorded_count || 0;
+                const readyCount = info?.ready_count || 0;
+                const hasPautas = totalPautas > 0;
+
+                return (
+                  <button
+                    key={mComp}
+                    type="button"
+                    onClick={() => setCompetencia(mComp)}
+                    className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                      isActive
+                        ? "bg-amber-50/70 dark:bg-[#E2B042]/10 border-[#E2B042] ring-2 ring-[#E2B042]/30 shadow-2xs"
+                        : hasPautas
+                        ? "bg-surface-card border-emerald-500/35 hover:border-[#E2B042]"
+                        : "bg-surface-low/60 border-dashed border-outline-variant hover:border-outline"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        className={`text-sm font-bold ${
+                          isActive ? "text-amber-800 dark:text-[#E2B042]" : "text-on-surface"
+                        }`}
+                      >
+                        {formatShortMonth(mComp)}
+                      </span>
+                      {hasPautas ? (
+                        <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                          {totalPautas} {totalPautas === 1 ? "pauta" : "pautas"}
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded-full bg-surface-low text-on-surface-variant border border-outline-variant">
+                          Sem grade
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-1.5 text-[11px] text-on-surface-variant">
+                      {hasPautas ? (
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span className="font-semibold text-on-surface">
+                            {longsCount}L · {shortsCount}S
+                          </span>
+                          {recordedCount > 0 ? (
+                            <span className="text-purple-700 dark:text-purple-300 font-semibold">
+                              • {recordedCount} edição
+                            </span>
+                          ) : readyCount > 0 ? (
+                            <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                              • {readyCount} prontas
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span>Nenhum ciclo liberado</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* BARRA DE VISUALIZAÇÃO E FILTROS DO MÊS SELECIONADO */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Alternador de Visão (Calendário 4 Semanas / Kanban / Lista) */}
+              <div className="inline-flex bg-surface-card border border-outline-variant rounded-xl p-1 gap-1 shadow-2xs">
                 <button
+                  type="button"
+                  onClick={() => setViewMode("calendario")}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    viewMode === "calendario"
+                      ? "bg-[#E2B042] text-slate-950 shadow-2xs"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  <span>📅</span>
+                  <span>Calendário (4 Semanas)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("kanban")}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    viewMode === "kanban"
+                      ? "bg-[#E2B042] text-slate-950 shadow-2xs"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  <span>🗂️</span>
+                  <span>Meu Kanban</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grade")}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    viewMode === "grade"
+                      ? "bg-[#E2B042] text-slate-950 shadow-2xs"
+                      : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  <span>📋</span>
+                  <span>Lista Detalhada</span>
+                </button>
+              </div>
+
+              {/* Filtro de Formato */}
+              <div className="inline-flex bg-surface-card border border-outline-variant rounded-xl p-1 gap-1 shadow-2xs">
+                <button
+                  type="button"
                   onClick={() => setActiveFormat("all")}
                   className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     activeFormat === "all"
-                      ? "bg-[#E2B042] text-[#111622]"
-                      : "text-gray-300 hover:text-white"
+                      ? "bg-primary text-white"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
-                  ✨ Tudo ({allVisiblePautas.length})
+                  Tudo ({allVisiblePautas.length})
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActiveFormat("long_4_month")}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     activeFormat === "long_4_month"
-                      ? "bg-[#E2B042] text-[#111622]"
-                      : "text-gray-300 hover:text-white"
+                      ? "bg-primary text-white"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
-                  🎬 Vídeos Longos ({longs.length}/4)
+                  🎬 Longos ({longs.length})
                 </button>
                 <button
+                  type="button"
                   onClick={() => setActiveFormat("short_12_month")}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     activeFormat === "short_12_month"
-                      ? "bg-[#E2B042] text-[#111622]"
-                      : "text-gray-300 hover:text-white"
+                      ? "bg-primary text-white"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
-                  ⚡ Shorts Inéditos ({shorts.length}/12)
-                </button>
-              </div>
-
-              <div className="inline-flex bg-[#1A1D29] border border-gray-800 rounded-xl p-1 gap-1">
-                <button
-                  onClick={() => setViewMode("kanban")}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    viewMode === "kanban"
-                      ? "bg-[#E2B042] text-[#111622]"
-                      : "text-gray-300 hover:text-white"
-                  }`}
-                >
-                  🗂️ Meu Kanban
-                </button>
-                <button
-                  onClick={() => setViewMode("grade")}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    viewMode === "grade"
-                      ? "bg-[#E2B042] text-[#111622]"
-                      : "text-gray-300 hover:text-white"
-                  }`}
-                >
-                  📋 Grade
+                  ⚡ Shorts ({shorts.length})
                 </button>
               </div>
             </div>
 
-            {availableCycles.length > 0 && (
-              <div className="flex items-center gap-2 text-[11px] text-gray-400">
-                <span>Ciclos:</span>
-                {availableCycles.slice(0, 4).map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => setCompetencia(c.competencia)}
-                    className={`px-2 py-1 rounded-md border cursor-pointer ${
-                      c.competencia === competencia
-                        ? "border-[#E2B042] text-[#E2B042] bg-[#E2B042]/10"
-                        : "border-gray-700 text-gray-400 hover:text-white"
-                    }`}
-                  >
-                    {c.competencia}
-                  </button>
-                ))}
-              </div>
-            )}
+            {/* Resumo Rápido do Mês */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="px-3 py-1.5 rounded-lg bg-surface-card border border-outline-variant font-semibold text-on-surface">
+                {formatFullMonth(competencia)}
+              </span>
+              {allVisiblePautas.length > 0 && (
+                <span className="px-3 py-1.5 rounded-lg bg-surface-card border border-outline-variant text-on-surface-variant">
+                  <strong className="text-emerald-700 dark:text-emerald-300">{totalApproved}</strong> p/ gravar ·{" "}
+                  <strong className="text-purple-700 dark:text-purple-300">{totalRecorded}</strong> na edição
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Lista / Kanban de Pautas */}
+          {/* CONTEÚDO PRINCIPAL (CALENDÁRIO 4 SEMANAS / KANBAN / LISTA) */}
           {loading ? (
-            <div className="bg-[#1A1D29] border border-gray-800 rounded-2xl p-10 text-center text-gray-400 text-xs">
-              Carregando sua grade editorial...
+            <div className="bg-surface-card border border-outline-variant rounded-2xl p-10 text-center text-on-surface-variant text-xs">
+              Carregando sua grade editorial de {formatFullMonth(competencia)}...
             </div>
           ) : activeList.length === 0 ? (
-            <div className="bg-[#1A1D29] border border-gray-800 rounded-2xl p-10 text-center space-y-3">
-              <p className="text-sm text-gray-300 font-semibold">
+            <div className="bg-surface-card border border-dashed border-outline-variant rounded-2xl p-10 text-center space-y-3">
+              <p className="text-sm text-on-surface font-bold">
                 {cycle
-                  ? `Nenhuma pauta liberada nesta categoria para ${competencia}.`
-                  : `Ainda não há grade publicada para ${competencia}.`}
+                  ? `Nenhuma pauta liberada neste filtro para ${formatFullMonth(competencia)}.`
+                  : `Ainda não há grade publicada para ${formatFullMonth(competencia)}.`}
               </p>
-              <p className="text-xs text-gray-400 max-w-md mx-auto">
-                Você pode aguardar a liberação da produção ou clicar em <strong>&quot;Nova Ideia Original&quot;</strong> para validar sua própria pauta imediatamente com o Copiloto IA (Via Rápida).
+              <p className="text-xs text-on-surface-variant max-w-md mx-auto">
+                Selecione outro mês no <strong>Calendário Editorial</strong> acima ou clique em{" "}
+                <strong>&quot;Nova Ideia Original&quot;</strong> para validar sua própria pauta na hora com o Copiloto IA.
               </p>
+              <button
+                type="button"
+                onClick={() => openNewIdeaModal()}
+                className="mt-1 px-4 py-2 rounded-xl text-xs font-bold bg-[#E2B042] text-slate-950 hover:bg-[#D69E2E] transition-colors cursor-pointer"
+              >
+                💡 Propor Nova Ideia para {formatShortMonth(competencia)}
+              </button>
+            </div>
+          ) : viewMode === "calendario" ? (
+            /* VISÃO 1: CALENDÁRIO SEMANAL (SEMANAS 1 A 4) */
+            <div className="space-y-4">
+              {[1, 2, 3, 4].map((week) => {
+                const weekLongs =
+                  activeFormat === "short_12_month"
+                    ? []
+                    : longs.filter((p) => Number(p.semana || 1) === week);
+                const weekShorts =
+                  activeFormat === "long_4_month"
+                    ? []
+                    : shorts.filter((p) => Number(p.semana || 1) === week);
+                const weekTotal = weekLongs.length + weekShorts.length;
+                const weekRecorded = [...weekLongs, ...weekShorts].filter((p) => p.status === "recorded").length;
+
+                return (
+                  <div
+                    key={week}
+                    className="bg-surface-card border border-outline-variant rounded-2xl overflow-hidden shadow-2xs"
+                  >
+                    <div className="px-5 py-3 bg-surface-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#E2B042]/20 text-amber-900 dark:text-[#E2B042] border border-[#E2B042]/40 text-xs font-extrabold uppercase tracking-wider">
+                          Semana {week}
+                        </span>
+                        <span className="text-xs text-on-surface-variant font-medium">
+                          {weekLongs.length} {weekLongs.length === 1 ? "Vídeo Longo" : "Vídeos Longos"} ·{" "}
+                          {weekShorts.length} {weekShorts.length === 1 ? "Short" : "Shorts"}
+                        </span>
+                        {weekTotal > 0 && (
+                          <span className="text-[11px] font-semibold text-purple-700 dark:text-purple-300">
+                            ({weekRecorded}/{weekTotal} na edição)
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openNewIdeaModal({
+                            semana: week,
+                            formato: weekLongs.length === 0 ? "long_4_month" : "short_12_month",
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-surface-card text-on-surface-variant hover:text-on-surface border border-outline-variant hover:border-[#E2B042] transition-colors cursor-pointer"
+                      >
+                        + Ideia p/ Semana {week}
+                      </button>
+                    </div>
+
+                    <div className="p-4">
+                      {weekTotal === 0 ? (
+                        <div className="border border-dashed border-outline-variant rounded-xl p-5 text-center text-xs text-on-surface-variant">
+                          Nenhuma pauta agendada para a Semana {week} neste filtro.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                          {weekLongs.map((p) => renderCalendarCard(p, true))}
+                          {weekShorts.map((p) => renderCalendarCard(p, false))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : viewMode === "kanban" ? (
+            /* VISÃO 2: MEU KANBAN (3 COLUNAS EM LARGURA TOTAL) */
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
               {[
                 {
@@ -439,8 +866,8 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                   title: "Em Validação (Produção)",
                   icon: "⏳",
                   subtitle: "Ideias próprias aguardando ajuste rápido",
-                  accent: "border-[#E2B042]/60",
-                  badge: "bg-[#E2B042]/20 text-[#E2B042]",
+                  accent: "border-t-[#E2B042]",
+                  badge: "bg-amber-500/15 text-amber-800 dark:text-[#E2B042]",
                   items: kanbanReviewItems,
                   emptyText: "Nenhuma pauta aguardando validação.",
                 },
@@ -449,8 +876,8 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                   title: "Prontas p/ Gravar",
                   icon: "✅",
                   subtitle: "Gere seu roteiro, leia no Teleprompter e grave",
-                  accent: "border-[#38A169]/60",
-                  badge: "bg-[#38A169]/20 text-[#38A169]",
+                  accent: "border-t-emerald-500",
+                  badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
                   items: kanbanReadyItems,
                   emptyText: "Todas as pautas liberadas já foram gravadas!",
                 },
@@ -459,19 +886,19 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                   title: "Gravadas / Em Edição",
                   icon: "🎬",
                   subtitle: "Acompanhe ao vivo o progresso da pós-produção",
-                  accent: "border-purple-500/60",
-                  badge: "bg-purple-500/20 text-purple-300",
+                  accent: "border-t-purple-500",
+                  badge: "bg-purple-500/15 text-purple-700 dark:text-purple-200",
                   items: kanbanRecordedItems,
-                  emptyText: "Ao gravar um vídeo, clique em 'Enviar para Edição'.",
+                  emptyText: "Ao gravar um vídeo, clique em 'Enviar p/ Edição'.",
                 },
               ].map((col) => (
                 <div
                   key={col.id}
-                  className={`rounded-2xl bg-[#1A1D29]/90 border-t-4 border border-gray-800 ${col.accent} flex flex-col min-h-[340px]`}
+                  className={`rounded-2xl bg-surface-card border border-outline-variant border-t-4 ${col.accent} flex flex-col min-h-[340px] shadow-2xs`}
                 >
-                  <div className="p-4 border-b border-gray-800/80">
+                  <div className="p-4 border-b border-outline-variant">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 font-bold text-xs text-white">
+                      <div className="flex items-center gap-1.5 font-bold text-xs text-on-surface">
                         <span>{col.icon}</span>
                         <span>{col.title}</span>
                       </div>
@@ -479,12 +906,12 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                         {col.items.length}
                       </span>
                     </div>
-                    <p className="text-[10px] text-gray-400 mt-1">{col.subtitle}</p>
+                    <p className="text-[11px] text-on-surface-variant mt-1">{col.subtitle}</p>
                   </div>
 
-                  <div className="p-3 space-y-3 flex-1 max-h-[70vh] overflow-y-auto">
+                  <div className="p-3 space-y-3 flex-1 max-h-[72vh] overflow-y-auto">
                     {col.items.length === 0 ? (
-                      <div className="border border-dashed border-gray-800 rounded-xl p-6 text-center text-[11px] text-gray-500">
+                      <div className="border border-dashed border-outline-variant rounded-xl p-6 text-center text-xs text-on-surface-variant">
                         {col.emptyText}
                       </div>
                     ) : (
@@ -495,26 +922,26 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                         return (
                           <div
                             key={pauta.id}
-                            className="rounded-xl bg-[#111622] border border-gray-800 hover:border-[#E2B042]/40 transition-all p-3.5 space-y-2.5"
+                            className="rounded-xl bg-surface-low/60 border border-outline-variant hover:border-[#E2B042]/60 transition-all p-3.5 space-y-2.5"
                           >
                             <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                              <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-[#1A1D29] text-[#E2B042] border border-[#E2B042]/30">
+                              <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-surface-card text-amber-800 dark:text-[#E2B042] border border-[#E2B042]/35">
                                 {pauta.formato === "long_4_month" ? "🎬 LONGO" : "⚡ SHORT"} • S{pauta.semana}
                               </span>
                               {pauta.roteiro_markdown && (
-                                <span className="px-2 py-0.5 text-[10px] font-semibold rounded bg-indigo-500/20 text-indigo-200">
+                                <span className="px-2 py-0.5 text-[10px] font-semibold rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-200">
                                   📝 Roteiro pronto
                                 </span>
                               )}
                             </div>
 
-                            <h4 className="text-xs font-bold text-white leading-snug">{pauta.titulo}</h4>
-                            <p className="text-[11px] text-gray-400 line-clamp-3 leading-relaxed">
+                            <h4 className="text-xs font-bold text-on-surface leading-snug">{pauta.titulo}</h4>
+                            <p className="text-[11px] text-on-surface-variant line-clamp-3 leading-relaxed">
                               {pauta.sinopse}
                             </p>
 
                             {pauta.formato === "short_12_month" && pauta.referenced_youtube_video_id && (
-                              <div className="bg-purple-950/30 border border-purple-500/30 rounded-lg px-2.5 py-1.5 text-[10px] text-purple-200 flex items-center justify-between gap-2">
+                              <div className="bg-purple-500/10 border border-purple-500/25 rounded-lg px-2.5 py-1.5 text-[10px] text-purple-800 dark:text-purple-200 flex items-center justify-between gap-2">
                                 <span className="truncate">
                                   🔗 {pauta.referenced_video_title || pauta.referenced_youtube_video_id}
                                 </span>
@@ -523,7 +950,7 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                                     href={`https://youtube.com/watch?v=${pauta.referenced_youtube_video_id}`}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="text-[#E2B042] underline shrink-0"
+                                    className="text-amber-800 dark:text-[#E2B042] font-bold underline shrink-0"
                                   >
                                     Ver
                                   </a>
@@ -531,36 +958,35 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                               </div>
                             )}
 
-                            {/* Progresso ao vivo da Pós-Produção */}
                             {edicaoStage && (
                               <div className="space-y-1.5 pt-1">
-                                <div
-                                  className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${edicaoStage.badgeClass}`}
-                                >
+                                <div className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${edicaoStage.badgeClass}`}>
                                   🎞️ {edicaoStage.label}
                                 </div>
-                                <div className="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                                <div className="w-full h-1.5 bg-surface-card rounded-full overflow-hidden">
                                   <div
-                                    className="h-full bg-gradient-to-r from-[#E2B042] to-[#38A169] transition-all"
+                                    className="h-full bg-gradient-to-r from-[#E2B042] to-emerald-500 transition-all"
                                     style={{ width: `${(edicaoStage.step / 5) * 100}%` }}
                                   />
                                 </div>
                               </div>
                             )}
 
-                            <div className="pt-2 border-t border-gray-800/80 flex flex-wrap gap-1.5">
+                            <div className="pt-2 border-t border-outline-variant flex flex-wrap gap-1.5">
                               {pauta.roteiro_markdown ? (
                                 <button
+                                  type="button"
                                   onClick={() => openScriptModal(pauta)}
-                                  className="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#E2B042] text-[#111622] hover:bg-[#D69E2E] cursor-pointer"
+                                  className="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#E2B042] text-slate-950 hover:bg-[#D69E2E] cursor-pointer"
                                 >
                                   📖 Roteiro & Teleprompter
                                 </button>
                               ) : (
                                 <button
+                                  type="button"
                                   disabled={generatingScriptId === pauta.id}
                                   onClick={() => handleGenerateScript(pauta)}
-                                  className="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#1A1D29] text-[#E2B042] border border-[#E2B042]/40 hover:bg-[#E2B042] hover:text-[#111622] transition-colors cursor-pointer disabled:opacity-50"
+                                  className="flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-surface-card text-amber-800 dark:text-[#E2B042] border border-[#E2B042]/45 hover:bg-[#E2B042] hover:text-slate-950 transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   {generatingScriptId === pauta.id ? "⏳ Gerando..." : "📝 Gerar Roteiro"}
                                 </button>
@@ -568,9 +994,10 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
 
                               {pauta.status === "approved" && (
                                 <button
+                                  type="button"
                                   disabled={sendingEditId === pauta.id}
                                   onClick={() => handleSendToEditing(pauta)}
-                                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#38A169]/20 text-[#38A169] border border-[#38A169]/40 hover:bg-[#38A169] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   {sendingEditId === pauta.id ? "..." : "🎬 Enviar p/ Edição"}
                                 </button>
@@ -585,35 +1012,38 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            /* VISÃO 3: LISTA DETALHADA EM GRADE AMPLA (2-3 COLUNAS) */
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {activeList.map((pauta) => (
                 <div
                   key={pauta.id}
-                  className="bg-[#1A1D29] border border-gray-800 hover:border-[#E2B042]/40 transition-all rounded-2xl p-5 flex flex-col justify-between gap-4"
+                  className="bg-surface-card border border-outline-variant hover:border-[#E2B042]/60 transition-all rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-2xs"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-[#111622] text-[#E2B042] border border-[#E2B042]/30">
+                      <span className="px-2.5 py-0.5 text-[10px] font-bold rounded-full bg-surface-low text-amber-800 dark:text-[#E2B042] border border-[#E2B042]/35">
                         {pauta.formato === "long_4_month" ? "🎬 LONGO" : "⚡ SHORT"} • SEMANA {pauta.semana}
                       </span>
                       {statusBadge(pauta.status)}
                     </div>
 
-                    <h4 className="text-base font-bold text-white leading-snug">{pauta.titulo}</h4>
+                    <h4 className="text-base font-bold text-on-surface leading-snug">{pauta.titulo}</h4>
 
-                    <p className="text-xs text-gray-300 leading-relaxed whitespace-pre-line">{pauta.sinopse}</p>
+                    <p className="text-xs text-on-surface-variant leading-relaxed whitespace-pre-line">
+                      {pauta.sinopse}
+                    </p>
 
                     {pauta.gancho_inicial && (
-                      <div className="bg-[#111622] border border-gray-800 rounded-xl p-3">
-                        <div className="text-[10px] font-bold text-[#E2B042] uppercase mb-1">
+                      <div className="bg-surface-low border border-outline-variant rounded-xl p-3">
+                        <div className="text-[10px] font-bold text-amber-800 dark:text-[#E2B042] uppercase mb-1">
                           🎯 Gancho Inicial
                         </div>
-                        <p className="text-xs text-gray-200 italic">&ldquo;{pauta.gancho_inicial}&rdquo;</p>
+                        <p className="text-xs text-on-surface italic">&ldquo;{pauta.gancho_inicial}&rdquo;</p>
                       </div>
                     )}
 
                     {pauta.formato === "short_12_month" && pauta.referenced_youtube_video_id && (
-                      <div className="bg-purple-950/30 border border-purple-500/30 rounded-xl p-2.5 text-[11px] text-purple-200 flex items-center justify-between gap-2">
+                      <div className="bg-purple-500/10 border border-purple-500/25 rounded-xl p-2.5 text-[11px] text-purple-800 dark:text-purple-200 flex items-center justify-between gap-2">
                         <span className="truncate">
                           🔗 <strong>Ref. Vídeo Longo:</strong>{" "}
                           {pauta.referenced_video_title || pauta.referenced_youtube_video_id}
@@ -623,7 +1053,7 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                             href={`https://youtube.com/watch?v=${pauta.referenced_youtube_video_id}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-[#E2B042] underline shrink-0"
+                            className="text-amber-800 dark:text-[#E2B042] font-bold underline shrink-0"
                           >
                             Ver
                           </a>
@@ -642,14 +1072,15 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                     )}
 
                     {Array.isArray(pauta.titulos_alternativos) && pauta.titulos_alternativos.length > 0 && (
-                      <details className="text-xs text-gray-400">
-                        <summary className="cursor-pointer hover:text-[#E2B042] font-semibold">
+                      <details className="text-xs text-on-surface-variant">
+                        <summary className="cursor-pointer hover:text-amber-800 dark:hover:text-[#E2B042] font-semibold">
                           Ver {pauta.titulos_alternativos.length} opções de título
                         </summary>
-                        <ul className="mt-2 space-y-1 pl-2 border-l border-gray-700">
+                        <ul className="mt-2 space-y-1 pl-2 border-l border-outline-variant">
                           {pauta.titulos_alternativos.map((opt, idx) => (
                             <li key={idx}>
-                              <span className="text-[#E2B042] font-semibold">{opt.tipo}:</span> {opt.titulo}
+                              <span className="text-amber-800 dark:text-[#E2B042] font-semibold">{opt.tipo}:</span>{" "}
+                              {opt.titulo}
                             </li>
                           ))}
                         </ul>
@@ -658,19 +1089,21 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                   </div>
 
                   {/* Ações do Card */}
-                  <div className="pt-3 border-t border-gray-800 flex flex-wrap items-center gap-2">
+                  <div className="pt-3 border-t border-outline-variant flex flex-wrap items-center gap-2">
                     {pauta.roteiro_markdown ? (
                       <button
+                        type="button"
                         onClick={() => openScriptModal(pauta)}
-                        className="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-[#E2B042] text-[#111622] hover:bg-[#D69E2E] cursor-pointer"
+                        className="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-[#E2B042] text-slate-950 hover:bg-[#D69E2E] cursor-pointer"
                       >
                         📖 Abrir Roteiro & Teleprompter
                       </button>
                     ) : (
                       <button
+                        type="button"
                         disabled={generatingScriptId === pauta.id}
                         onClick={() => handleGenerateScript(pauta)}
-                        className="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-[#111622] text-[#E2B042] border border-[#E2B042]/50 hover:bg-[#E2B042] hover:text-[#111622] transition-colors cursor-pointer disabled:opacity-50"
+                        className="flex-1 px-3 py-2 rounded-lg text-xs font-bold bg-surface-low text-amber-800 dark:text-[#E2B042] border border-[#E2B042]/45 hover:bg-[#E2B042] hover:text-slate-950 transition-colors cursor-pointer disabled:opacity-50"
                       >
                         {generatingScriptId === pauta.id ? "⏳ Gerando roteiro..." : "📝 Gerar Roteiro IA"}
                       </button>
@@ -678,11 +1111,12 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
 
                     {pauta.status !== "recorded" && pauta.status !== "production_review" && (
                       <button
+                        type="button"
                         disabled={sendingEditId === pauta.id}
                         onClick={() => handleSendToEditing(pauta)}
-                        className="px-3 py-2 rounded-lg text-xs font-bold bg-[#38A169]/20 text-[#38A169] border border-[#38A169]/40 hover:bg-[#38A169] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                        className="px-3 py-2 rounded-lg text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 hover:bg-emerald-600 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        {sendingEditId === pauta.id ? "Enviando..." : "🎬 Enviar para Edição"}
+                        {sendingEditId === pauta.id ? "Enviando..." : "🎬 Enviar p/ Edição"}
                       </button>
                     )}
                   </div>
@@ -695,41 +1129,46 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
 
       {/* MODAL: NOVA IDEIA ORIGINAL (COPILOTO IA) */}
       {pitchModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="bg-[#1A1D29] border border-[#E2B042]/40 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-surface-card border border-[#E2B042]/45 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h4 className="text-base font-bold text-[#E2B042]">💡 Nova Ideia Original — Copiloto IA</h4>
+              <h4 className="text-base font-bold text-amber-800 dark:text-[#E2B042]">
+                💡 Nova Ideia Original — Copiloto IA
+              </h4>
               <button
+                type="button"
                 onClick={() => setPitchModalOpen(false)}
-                className="text-gray-400 hover:text-white text-lg cursor-pointer"
+                className="text-on-surface-variant hover:text-on-surface text-lg cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <p className="text-xs text-gray-300">
+            <p className="text-xs text-on-surface-variant">
               Envie sua ideia com liberdade! O Copiloto checa seu DNA, protege contra temas repetidos e sugere 3 ângulos virais. Ideias inéditas e alinhadas ao DNA entram na <strong>Via Rápida</strong> (liberadas na hora!).
             </p>
 
             <form onSubmit={handleSubmitPitch} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-gray-400 mb-1">Formato</label>
+                  <label className="block text-[11px] font-semibold text-on-surface-variant mb-1">Formato</label>
                   <select
                     value={pitchFormato}
                     onChange={(e) => setPitchFormato(e.target.value as any)}
-                    className="w-full bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2"
+                    className="w-full bg-surface-low border border-outline-variant text-on-surface text-xs rounded-lg px-3 py-2"
                   >
                     <option value="long_4_month">🎬 Vídeo Longo (Watch Time)</option>
                     <option value="short_12_month">⚡ Short Inédito (&lt; 60s)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-gray-400 mb-1">Semana do Mês ({competencia})</label>
+                  <label className="block text-[11px] font-semibold text-on-surface-variant mb-1">
+                    Semana do Mês ({formatFullMonth(competencia)})
+                  </label>
                   <select
                     value={pitchSemana}
                     onChange={(e) => setPitchSemana(Number(e.target.value))}
-                    className="w-full bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2"
+                    className="w-full bg-surface-low border border-outline-variant text-on-surface text-xs rounded-lg px-3 py-2"
                   >
                     <option value={1}>Semana 1</option>
                     <option value={2}>Semana 2</option>
@@ -740,38 +1179,42 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
               </div>
 
               <div>
-                <label className="block text-[11px] text-gray-400 mb-1">Título ou Tema da Ideia</label>
+                <label className="block text-[11px] font-semibold text-on-surface-variant mb-1">
+                  Título ou Tema da Ideia
+                </label>
                 <input
                   type="text"
                   required
                   value={pitchTitulo}
                   onChange={(e) => setPitchTitulo(e.target.value)}
                   placeholder="Ex: Como reconhecer sinais de transformação interior sem cair na ansiedade"
-                  className="w-full bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2.5"
+                  className="w-full bg-surface-low border border-outline-variant text-on-surface text-xs rounded-lg px-3 py-2.5"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-gray-400 mb-1">Resumo / Ideia Central</label>
+                <label className="block text-[11px] font-semibold text-on-surface-variant mb-1">
+                  Resumo / Ideia Central
+                </label>
                 <textarea
                   required
                   rows={4}
                   value={pitchIdeia}
                   onChange={(e) => setPitchIdeia(e.target.value)}
                   placeholder="Conte em 2 ou 3 frases o que você quer abordar e qual transformação deseja gerar em quem assistir..."
-                  className="w-full bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2.5"
+                  className="w-full bg-surface-low border border-outline-variant text-on-surface text-xs rounded-lg px-3 py-2.5"
                 />
               </div>
 
               {pitchFormato === "short_12_month" && availableLongVideos.length > 0 && (
                 <div>
-                  <label className="block text-[11px] text-gray-400 mb-1">
+                  <label className="block text-[11px] font-semibold text-on-surface-variant mb-1">
                     Vídeo Longo do Canal para Referenciar no CTA (opcional — IA sugere se vazio)
                   </label>
                   <select
                     value={pitchRefVideo}
                     onChange={(e) => setPitchRefVideo(e.target.value)}
-                    className="w-full bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2"
+                    className="w-full bg-surface-low border border-outline-variant text-on-surface text-xs rounded-lg px-3 py-2"
                   >
                     <option value="">Deixar o Copiloto escolher o melhor vídeo do catálogo</option>
                     {availableLongVideos.map((v) => (
@@ -787,14 +1230,14 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                 <button
                   type="button"
                   onClick={() => setPitchModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-xs text-gray-300 bg-[#111622] border border-gray-700 cursor-pointer"
+                  className="px-4 py-2 rounded-lg text-xs text-on-surface-variant bg-surface-low border border-outline-variant cursor-pointer"
                 >
                   Fechar
                 </button>
                 <button
                   type="submit"
                   disabled={submittingPitch}
-                  className="px-5 py-2 rounded-lg text-xs font-bold bg-[#E2B042] text-[#111622] hover:bg-[#D69E2E] cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 rounded-lg text-xs font-bold bg-[#E2B042] text-slate-950 hover:bg-[#D69E2E] cursor-pointer disabled:opacity-50"
                 >
                   {submittingPitch ? "⏳ Avaliando com Copiloto IA..." : "✨ Avaliar & Salvar Ideia"}
                 </button>
@@ -805,12 +1248,14 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
               <div
                 className={`rounded-xl p-4 border text-xs space-y-2 ${
                   lastCopilotResult.viaRapida
-                    ? "bg-[#38A169]/15 border-[#38A169]/50 text-emerald-100"
-                    : "bg-[#E2B042]/15 border-[#E2B042]/50 text-amber-100"
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-900 dark:text-emerald-100"
+                    : "bg-amber-500/15 border-amber-500/40 text-amber-950 dark:text-amber-100"
                 }`}
               >
                 <div className="font-bold text-sm">
-                  {lastCopilotResult.viaRapida ? "✅ VIA RÁPIDA APROVADA!" : "⏳ ENCAMINHADA PARA REVISÃO DA PRODUÇÃO"}
+                  {lastCopilotResult.viaRapida
+                    ? "✅ VIA RÁPIDA APROVADA!"
+                    : "⏳ ENCAMINHADA PARA REVISÃO DA PRODUÇÃO"}
                 </div>
                 <p>
                   Similaridade com histórico:{" "}
@@ -839,65 +1284,78 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
 
       {/* MODAL: LEITOR DE ROTEIRO, EDIÇÃO & TELEPROMPTER */}
       {selectedPauta && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#1A1D29] border border-[#E2B042]/40 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
-            <div className="p-4 border-b border-gray-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="bg-surface-card border border-[#E2B042]/45 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="p-4 border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-sm font-bold text-[#E2B042]">{selectedPauta.titulo}</h4>
-                <p className="text-[11px] text-gray-400">
-                  {selectedPauta.formato === "short_12_month" ? "Short Inédito (<60s)" : "Vídeo Longo (4 Blocos)"} • Semana {selectedPauta.semana}
+                <h4 className="text-sm font-bold text-amber-800 dark:text-[#E2B042]">
+                  {selectedPauta.titulo}
+                </h4>
+                <p className="text-[11px] text-on-surface-variant">
+                  {selectedPauta.formato === "short_12_month" ? "Short Inédito (<60s)" : "Vídeo Longo (4 Blocos)"} •
+                  Semana {selectedPauta.semana}
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <a
                   href={`/api/condominos/${creatorId}/pautas-v2/${selectedPauta.id}/export?format=md`}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#111622] text-gray-200 border border-gray-700 hover:border-[#E2B042]"
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-surface-low text-on-surface border border-outline-variant hover:border-[#E2B042]"
                 >
                   ⬇ .MD
                 </a>
                 <a
                   href={`/api/condominos/${creatorId}/pautas-v2/${selectedPauta.id}/export?format=txt`}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#111622] text-gray-200 border border-gray-700 hover:border-[#E2B042]"
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-surface-low text-on-surface border border-outline-variant hover:border-[#E2B042]"
                 >
                   ⬇ .TXT (Teleprompter)
                 </a>
                 <a
                   href={`/api/condominos/${creatorId}/pautas-v2/${selectedPauta.id}/export?format=docx`}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#E2B042] text-[#111622] hover:bg-[#D69E2E]"
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#E2B042] text-slate-950 hover:bg-[#D69E2E]"
                 >
                   ⬇ .DOCX
                 </a>
                 <button
+                  type="button"
                   onClick={() => setSelectedPauta(null)}
-                  className="ml-2 text-gray-400 hover:text-white text-lg cursor-pointer"
+                  className="ml-2 text-on-surface-variant hover:text-on-surface text-lg cursor-pointer"
                 >
                   ✕
                 </button>
               </div>
             </div>
 
-            <div className="px-4 py-2.5 bg-[#111622] border-b border-gray-800 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-2.5 bg-surface-low border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => setScriptViewMode("markdown")}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                    scriptViewMode === "markdown" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300 hover:text-white"
+                    scriptViewMode === "markdown"
+                      ? "bg-[#E2B042] text-slate-950"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
                   📄 Roteiro em Blocos
                 </button>
                 <button
+                  type="button"
                   onClick={() => setScriptViewMode("teleprompter")}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                    scriptViewMode === "teleprompter" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300 hover:text-white"
+                    scriptViewMode === "teleprompter"
+                      ? "bg-[#E2B042] text-slate-950"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
                   🎙️ Modo Teleprompter
                 </button>
                 <button
+                  type="button"
                   onClick={() => setScriptViewMode("edit")}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                    scriptViewMode === "edit" ? "bg-[#E2B042] text-[#111622]" : "text-gray-300 hover:text-white"
+                    scriptViewMode === "edit"
+                      ? "bg-[#E2B042] text-slate-950"
+                      : "text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
                   ✏️ Editar Livremente
@@ -905,18 +1363,20 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
               </div>
 
               {scriptViewMode === "teleprompter" && (
-                <div className="flex items-center gap-2 text-xs text-gray-300">
+                <div className="flex items-center gap-2 text-xs text-on-surface-variant">
                   <span>Fonte:</span>
                   <button
+                    type="button"
                     onClick={() => setTeleprompterFontSize((s) => Math.max(16, s - 2))}
-                    className="px-2 py-0.5 bg-gray-800 rounded cursor-pointer"
+                    className="px-2 py-0.5 bg-surface-card border border-outline-variant rounded cursor-pointer"
                   >
                     A-
                   </button>
                   <span>{teleprompterFontSize}px</span>
                   <button
+                    type="button"
                     onClick={() => setTeleprompterFontSize((s) => Math.min(40, s + 2))}
-                    className="px-2 py-0.5 bg-gray-800 rounded cursor-pointer"
+                    className="px-2 py-0.5 bg-surface-card border border-outline-variant rounded cursor-pointer"
                   >
                     A+
                   </button>
@@ -926,7 +1386,7 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
 
             <div className="p-6 overflow-y-auto flex-1">
               {scriptViewMode === "markdown" && (
-                <pre className="whitespace-pre-wrap font-sans text-sm text-gray-200 leading-relaxed">
+                <pre className="whitespace-pre-wrap font-sans text-sm text-on-surface leading-relaxed">
                   {selectedPauta.roteiro_markdown || "Nenhum roteiro gerado ainda."}
                 </pre>
               )}
@@ -943,28 +1403,33 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
               {scriptViewMode === "edit" && (
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-xs text-[#E2B042] font-bold mb-1">Roteiro em Blocos (Markdown)</label>
+                    <label className="block text-xs text-amber-800 dark:text-[#E2B042] font-bold mb-1">
+                      Roteiro em Blocos (Markdown)
+                    </label>
                     <textarea
                       rows={10}
                       value={editMarkdown}
                       onChange={(e) => setEditMarkdown(e.target.value)}
-                      className="w-full bg-[#111622] border border-gray-700 text-gray-100 text-xs rounded-xl p-3 font-mono"
+                      className="w-full bg-surface-low border border-outline-variant text-on-surface text-xs rounded-xl p-3 font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-[#E2B042] font-bold mb-1">Texto Corrido do Teleprompter</label>
+                    <label className="block text-xs text-amber-800 dark:text-[#E2B042] font-bold mb-1">
+                      Texto Corrido do Teleprompter
+                    </label>
                     <textarea
                       rows={8}
                       value={editTeleprompter}
                       onChange={(e) => setEditTeleprompter(e.target.value)}
-                      className="w-full bg-[#111622] border border-gray-700 text-gray-100 text-xs rounded-xl p-3"
+                      className="w-full bg-surface-low border border-outline-variant text-on-surface text-xs rounded-xl p-3"
                     />
                   </div>
                   <div className="flex justify-end">
                     <button
+                      type="button"
                       disabled={savingScript}
                       onClick={handleSaveManualScript}
-                      className="px-5 py-2 rounded-lg text-xs font-bold bg-[#38A169] text-white hover:bg-emerald-600 cursor-pointer disabled:opacity-50"
+                      className="px-5 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
                     >
                       {savingScript ? "Salvando..." : "💾 Salvar Alterações"}
                     </button>

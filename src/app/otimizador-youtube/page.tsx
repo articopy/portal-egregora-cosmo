@@ -194,11 +194,13 @@ export default function OtimizadorPage() {
   const [selectedCreatorId, setSelectedCreatorId] = useState<string>('');
   const [isLoadingCreators, setIsLoadingCreators] = useState<boolean>(false);
 
-  // Skill 4: Pautas V2 prontas para Embalagem SEO/GEO (Gravadas / Aprovadas)
+  // Skill 4: Pautas V2 & Edição prontas para Embalagem SEO/GEO
   const [readyPautas, setReadyPautas] = useState<any[]>([]);
+  const [readyPautasFilter, setReadyPautasFilter] = useState<'all' | 'pronto' | 'edicao'>('all');
   const [selectedPautaId, setSelectedPautaId] = useState<string>('');
   const [loadingReadyPautas, setLoadingReadyPautas] = useState<boolean>(false);
   const [runningSkill4, setRunningSkill4] = useState<boolean>(false);
+  const initialQueryAppliedRef = useRef<boolean>(false);
 
   // Entradas de Conteúdo (Substituindo o Descript)
   const [transcript, setTranscript] = useState<string>('');
@@ -331,14 +333,76 @@ export default function OtimizadorPage() {
     }
   };
 
-  // 3b. Buscar Pautas V2 prontas para Embalagem (Skill 4)
+  const formatPackagingBadge = (p: any): string => {
+    switch (p.demanda_edicao_status) {
+      case 'PRONTO_PUBLICACAO':
+        return '✅ EDIÇÃO FINALIZADA';
+      case 'AJUSTES_REVISAO':
+        return '🎬 EDIÇÃO • REVISÃO';
+      case 'EM_EDICAO':
+        return '🎬 EM EDIÇÃO';
+      case 'BRUTOS_DISPONIVEIS':
+        return '🎬 ENVIADA P/ EDIÇÃO';
+      case 'PUBLICADO':
+        return '🚀 PUBLICADO';
+      default:
+        return p.status === 'recorded' ? '🎬 GRAVADA' : '📋 APROVADA';
+    }
+  };
+
+  const applyReadyPautaSelection = useCallback((found: any) => {
+    if (!found) return;
+    setSelectedPautaId(found.id);
+    if (found.condomino_id) {
+      setSelectedCreatorId(found.condomino_id);
+    }
+    const statusLabel = formatPackagingBadge(found);
+    const pautaBrief = [
+      `TÍTULO DE TRABALHO: ${found.titulo}`,
+      `FORMATO: ${found.formato === 'short_12_month' ? 'YouTube Short (<60s)' : 'Vídeo Longo'}`,
+      `STATUS NA ESTEIRA: ${statusLabel}`,
+      found.demanda_drive_url ? `PASTA DRIVE: ${found.demanda_drive_url}` : '',
+      found.sinopse ? `SINOPSE / INSTRUÇÕES: ${found.sinopse}` : '',
+      found.gancho_inicial ? `GANCHO INICIAL: ${found.gancho_inicial}` : '',
+      found.roteiro_preview ? `\nROTEIRO GRAVADO:\n${found.roteiro_preview}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    setTranscript(pautaBrief);
+    setFileName(
+      `${found.source === 'demanda_edicao' ? 'Edição' : 'Pauta V2'} (${found.competencia || 'Atual'}) — ${found.nome_comercial}`
+    );
+    showToast(`📥 "${String(found.titulo).slice(0, 42)}..." carregada com DNA de ${found.nome_comercial}!`);
+  }, []);
+
+  // 3b. Buscar Pautas V2 & Vídeos da Edição prontos para Embalagem (Skill 4)
   const fetchReadyPautas = async () => {
     setLoadingReadyPautas(true);
     try {
       const res = await fetch('/api/admin/pautas-v2/ready-for-packaging', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
-        setReadyPautas(data.items || []);
+        const items = data.items || [];
+        setReadyPautas(items);
+
+        // Se chegou via link direto da Gestão de Editores (?pautaId=... ou ?demandaId=...)
+        if (!initialQueryAppliedRef.current && typeof window !== 'undefined') {
+          const sp = new URLSearchParams(window.location.search);
+          const qPautaId = sp.get('pautaId')?.trim();
+          const qDemandaId = sp.get('demandaId')?.trim();
+          if (qPautaId || qDemandaId) {
+            initialQueryAppliedRef.current = true;
+            const match = items.find(
+              (item: any) =>
+                (qPautaId && (item.id === qPautaId || item.pauta_id === qPautaId)) ||
+                (qDemandaId && (item.demanda_edicao_id === qDemandaId || item.id === `demanda:${qDemandaId}`))
+            );
+            if (match) {
+              applyReadyPautaSelection(match);
+            }
+          }
+        }
       }
     } catch (err) {
       console.error('Erro ao carregar pautas V2:', err);
@@ -351,22 +415,7 @@ export default function OtimizadorPage() {
     setSelectedPautaId(pautaId);
     const found = readyPautas.find((p) => p.id === pautaId);
     if (!found) return;
-    if (found.condomino_id) {
-      setSelectedCreatorId(found.condomino_id);
-    }
-    const pautaBrief = [
-      `TÍTULO DE TRABALHO: ${found.titulo}`,
-      `FORMATO: ${found.formato === 'short_12_month' ? 'YouTube Short (<60s)' : 'Vídeo Longo'}`,
-      found.sinopse ? `SINOPSE: ${found.sinopse}` : '',
-      found.gancho_inicial ? `GANCHO INICIAL: ${found.gancho_inicial}` : '',
-      found.roteiro_preview ? `\nROTEIRO GRAVADO:\n${found.roteiro_preview}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    setTranscript(pautaBrief);
-    setFileName(`Pauta V2 (${found.competencia}) — ${found.nome_comercial}`);
-    showToast(`📥 Pauta "${found.titulo.slice(0, 42)}..." importada com DNA de ${found.nome_comercial}!`);
+    applyReadyPautaSelection(found);
   };
 
   const handleRunSkill4Packaging = async () => {
@@ -1188,53 +1237,138 @@ ${processedText}`;
             {/* Lado Esquerdo: HUB DE ENTRADAS (DNA, TXT, LINKS, THUMB PNG) */}
             <aside className="flex flex-col gap-4">
 
-              {/* 0. Integração Direta Pautas V2 -> Skill 4 (SEO/GEO Embalagem) */}
-              <div className={styles.glassCard} style={{ borderColor: 'rgba(226, 176, 66, 0.45)' }}>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider">
-                    📥 0. Importar Pauta V2 (Skill 4)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={fetchReadyPautas}
-                    disabled={loadingReadyPautas}
-                    className="text-[10px] text-gray-400 hover:text-[#E2B042] cursor-pointer"
-                  >
-                    {loadingReadyPautas ? '⏳' : '🔄 Atualizar'}
-                  </button>
-                </div>
-                <p className="text-[11px] text-gray-400 mb-2">
-                  Puxe um episódio gravado ou aprovado da Gestão de Pautas para gerar os 6 outputs + texto de capa em 1 clique.
-                </p>
-                <select
-                  value={selectedPautaId}
-                  onChange={(e) => handleSelectReadyPauta(e.target.value)}
-                  className={styles.formInput}
-                  style={{ width: '100%', marginBottom: '10px', fontSize: '0.8rem' }}
-                >
-                  <option value="">
-                    {readyPautas.length === 0
-                      ? 'Nenhuma pauta gravada/aprovada no momento...'
-                      : `Selecione uma pauta (${readyPautas.length} disponíveis)...`}
-                  </option>
-                  {readyPautas.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      [{p.status === 'recorded' ? '🎬 GRAVADA' : '✅ APROVADA'}] {p.nome_comercial} •{' '}
-                      {p.formato === 'short_12_month' ? 'SHORT' : 'LONGO'} — {String(p.titulo).slice(0, 48)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={!selectedPautaId || runningSkill4}
-                  onClick={handleRunSkill4Packaging}
-                  className="w-full py-2.5 px-3 rounded-lg text-xs font-bold bg-[#E2B042] hover:bg-[#D69E2E] text-[#111622] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {runningSkill4
-                    ? '🧠 Skill 4 gerando Embalagem SEO/GEO...'
-                    : '⚡ Gerar Embalagem Completa (Skill 4)'}
-                </button>
-              </div>
+              {/* 0. Integração Direta Edição & Pautas V2 -> Skill 4 (SEO/GEO Embalagem) */}
+              {(() => {
+                const countPronto = readyPautas.filter((p) => p.demanda_edicao_status === 'PRONTO_PUBLICACAO').length;
+                const countEdicao = readyPautas.filter(
+                  (p) =>
+                    (p.status === 'recorded' || Boolean(p.demanda_edicao_id)) &&
+                    p.demanda_edicao_status !== 'PRONTO_PUBLICACAO' &&
+                    p.demanda_edicao_status !== 'PUBLICADO'
+                ).length;
+                const filteredReadyPautas = readyPautas.filter((p) => {
+                  if (readyPautasFilter === 'pronto') return p.demanda_edicao_status === 'PRONTO_PUBLICACAO';
+                  if (readyPautasFilter === 'edicao') {
+                    return (
+                      p.demanda_edicao_status === 'PRONTO_PUBLICACAO' ||
+                      p.status === 'recorded' ||
+                      Boolean(p.demanda_edicao_id)
+                    );
+                  }
+                  return true;
+                });
+                const selectedReadyItem = readyPautas.find((p) => p.id === selectedPautaId);
+
+                return (
+                  <div className={styles.glassCard} style={{ borderColor: 'rgba(226, 176, 66, 0.45)' }}>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider">
+                        📥 0. Fila da Edição & Pautas V2 (Skill 4)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={fetchReadyPautas}
+                        disabled={loadingReadyPautas}
+                        className="text-[10px] text-gray-400 hover:text-[#E2B042] cursor-pointer"
+                      >
+                        {loadingReadyPautas ? '⏳' : '🔄 Atualizar'}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-400 mb-2.5">
+                      Pautas finalizadas para edição e vídeos prontos para publicação entram automaticamente aqui.
+                    </p>
+
+                    {/* Filtros rápidos por estágio */}
+                    <div className="flex flex-wrap gap-1.5 mb-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setReadyPautasFilter('all')}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                          readyPautasFilter === 'all'
+                            ? 'bg-[#E2B042] text-[#111622] border-[#E2B042]'
+                            : 'bg-[#111622]/60 text-gray-300 border-gray-700 hover:border-gray-500'
+                        }`}
+                      >
+                        Todas ({readyPautas.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReadyPautasFilter('edicao')}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                          readyPautasFilter === 'edicao'
+                            ? 'bg-[#E2B042] text-[#111622] border-[#E2B042]'
+                            : 'bg-[#111622]/60 text-gray-300 border-gray-700 hover:border-gray-500'
+                        }`}
+                      >
+                        🎬 Na Edição ({countEdicao + countPronto})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReadyPautasFilter('pronto')}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                          readyPautasFilter === 'pronto'
+                            ? 'bg-emerald-500 text-white border-emerald-500'
+                            : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:border-emerald-400'
+                        }`}
+                      >
+                        ✅ Prontos ({countPronto})
+                      </button>
+                    </div>
+
+                    <select
+                      value={selectedPautaId}
+                      onChange={(e) => handleSelectReadyPauta(e.target.value)}
+                      className={styles.formInput}
+                      style={{ width: '100%', marginBottom: '10px', fontSize: '0.8rem' }}
+                    >
+                      <option value="">
+                        {filteredReadyPautas.length === 0
+                          ? 'Nenhum vídeo disponível neste filtro...'
+                          : `Selecione um vídeo/pauta (${filteredReadyPautas.length} disponíveis)...`}
+                      </option>
+                      {filteredReadyPautas.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          [{formatPackagingBadge(p)}] {p.nome_comercial} •{' '}
+                          {p.formato === 'short_12_month' ? 'SHORT' : 'LONGO'} — {String(p.titulo).slice(0, 48)}
+                        </option>
+                      ))}
+                    </select>
+
+                    {selectedReadyItem && (
+                      <div className="mb-2.5 p-2.5 rounded-lg bg-[#111622]/60 border border-gray-700/70 flex items-center justify-between gap-2 text-[11px]">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">{selectedReadyItem.titulo}</div>
+                          <div className="text-[10px] text-gray-400">
+                            {formatPackagingBadge(selectedReadyItem)} • {selectedReadyItem.competencia || 'Atual'}
+                            {selectedReadyItem.has_roteiro ? ' • 📝 Roteiro anexado' : ''}
+                          </div>
+                        </div>
+                        {selectedReadyItem.demanda_drive_url && (
+                          <a
+                            href={selectedReadyItem.demanda_drive_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="shrink-0 px-2 py-1 rounded bg-[#E2B042]/15 text-[#E2B042] border border-[#E2B042]/30 text-[10px] font-bold hover:bg-[#E2B042]/25"
+                          >
+                            📁 Drive
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={!selectedPautaId || runningSkill4}
+                      onClick={handleRunSkill4Packaging}
+                      className="w-full py-2.5 px-3 rounded-lg text-xs font-bold bg-[#E2B042] hover:bg-[#D69E2E] text-[#111622] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {runningSkill4
+                        ? '🧠 Skill 4 gerando Embalagem SEO/GEO...'
+                        : '⚡ Gerar Embalagem Completa (Skill 4)'}
+                    </button>
+                  </div>
+                );
+              })()}
               
               {/* 1. Seleção do Criador / DNA Editorial */}
               <div className={styles.glassCard}>
