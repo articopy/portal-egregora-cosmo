@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { execute, queryOne, toMysqlDatetime } from "@/lib/db";
+import { execute, newId, queryOne, toMysqlDatetime } from "@/lib/db";
 import { generateSafeEmbedding } from "@/lib/agents/dedup";
 
 const ALLOWED_STATUSES = new Set([
@@ -16,8 +16,8 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ pautaId: string }> }
 ) {
-  const { error } = await requireAdmin(request);
-  if (error) return error;
+  const { user, error } = await requireAdmin(request);
+  if (error || !user) return error!;
 
   try {
     const { pautaId } = await params;
@@ -68,6 +68,45 @@ export async function PATCH(
       values.push(body.teleprompter_text);
     }
 
+    // Permite mover a pauta para outra competência (mês YYYY-MM) garantindo o ciclo destino
+    let movedToCompetencia: string | null = null;
+    if (typeof body.competencia === "string" && /^\d{4}-\d{2}$/.test(body.competencia.trim())) {
+      const targetComp = body.competencia.trim();
+      const currentCycle = await queryOne<any>(
+        `SELECT id, competencia FROM editorial_cycles WHERE id = ? LIMIT 1`,
+        [existing.cycle_id]
+      );
+      if (!currentCycle || currentCycle.competencia !== targetComp) {
+        let targetCycle = await queryOne<any>(
+          `SELECT id FROM editorial_cycles WHERE condomino_id = ? AND competencia = ? LIMIT 1`,
+          [existing.condomino_id, targetComp]
+        );
+        let targetCycleId: string;
+        if (targetCycle) {
+          targetCycleId = targetCycle.id;
+        } else {
+          targetCycleId = newId();
+          const nextStatus =
+            typeof body.status === "string" && ALLOWED_STATUSES.has(body.status)
+              ? body.status
+              : existing.status;
+          const initialCycleStatus =
+            nextStatus === "approved" || nextStatus === "recorded"
+              ? "published_to_creator"
+              : "in_review";
+          const nowCycleSql = toMysqlDatetime(new Date());
+          await execute(
+            `INSERT INTO editorial_cycles (id, condomino_id, competencia, status, created_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [targetCycleId, existing.condomino_id, targetComp, initialCycleStatus, user.email, nowCycleSql, nowCycleSql]
+          );
+        }
+        fields.push("cycle_id = ?");
+        values.push(targetCycleId);
+        movedToCompetencia = targetComp;
+      }
+    }
+
     if (fields.length === 0) {
       return NextResponse.json({ detail: "Nenhum campo válido informado para atualização." }, { status: 400 });
     }
@@ -90,7 +129,7 @@ export async function PATCH(
     await execute(`UPDATE pautas_v2 SET ${fields.join(", ")} WHERE id = ?`, values);
 
     const updated = await queryOne<any>(`SELECT * FROM pautas_v2 WHERE id = ? LIMIT 1`, [pautaId]);
-    return NextResponse.json({ status: "ok", pauta: updated });
+    return NextResponse.json({ status: "ok", pauta: updated, movedToCompetencia });
   } catch (err: any) {
     console.error("[PATCH /api/admin/pautas-v2/[pautaId]]", err);
     return NextResponse.json({ detail: err.message || "Falha ao atualizar pauta." }, { status: 500 });

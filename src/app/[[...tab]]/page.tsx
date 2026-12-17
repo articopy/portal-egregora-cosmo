@@ -178,6 +178,7 @@ export default function EgrégoraCMS() {
 
   const [condominos, setCondominos] = useState<Condomino[]>([]);
   const [selectedCreatorId, setSelectedCreatorId] = useState<string>("");
+  const hasAutoSelectedOwnCreator = React.useRef<boolean>(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const hasLoggedAccess = React.useRef<string | null>(null);
 
@@ -711,7 +712,15 @@ export default function EgrégoraCMS() {
         }));
         setCondominos(mapped);
         if (mapped.length > 0 && !selectedCreatorId) {
-          setSelectedCreatorId(mapped[0].id);
+          const ownMatch =
+            (currentUser?.condomino_id && mapped.find((c: any) => c.id === currentUser.condomino_id)) ||
+            (currentUser?.email && mapped.find((c: any) => c.email?.toLowerCase() === currentUser.email?.toLowerCase()));
+          if (ownMatch) {
+            hasAutoSelectedOwnCreator.current = true;
+            setSelectedCreatorId(ownMatch.id);
+          } else {
+            setSelectedCreatorId(mapped[0].id);
+          }
         }
       } else if (res.status === 401 || res.status === 403) {
         setCondominos([]);
@@ -1174,6 +1183,10 @@ export default function EgrégoraCMS() {
     if (isAdmin) {
       setUserRole("admin");
       fetchConvites();
+      if (user.condomino_id && !hasAutoSelectedOwnCreator.current) {
+        hasAutoSelectedOwnCreator.current = true;
+        setSelectedCreatorId(user.condomino_id);
+      }
       
       let initialTab: "onboarding" | "admin" | "convites" | "creator" | "financeiro" = "admin";
       if (typeof window !== "undefined") {
@@ -1964,7 +1977,10 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
               if (userRole === "creator" && associatedCreator) {
                 setSelectedCreatorId(associatedCreator.id);
               } else if (!selectedCreatorId && condominos.length > 0) {
-                setSelectedCreatorId(condominos[0].id);
+                const ownMatch =
+                  (currentUser?.condomino_id && condominos.find(c => c.id === currentUser.condomino_id)) ||
+                  (currentUser?.email && condominos.find(c => c.email?.toLowerCase() === currentUser.email?.toLowerCase()));
+                setSelectedCreatorId(ownMatch ? ownMatch.id : condominos[0].id);
               }
               return true;
             }

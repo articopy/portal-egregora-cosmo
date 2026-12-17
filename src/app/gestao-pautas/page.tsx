@@ -226,6 +226,7 @@ export default function GestaoPautasPage() {
 
   // Edição inline de pauta
   const [editingPauta, setEditingPauta] = useState<PautaV2Admin | null>(null);
+  const [editingCompetencia, setEditingCompetencia] = useState<string>(getCurrentCompetencia());
   const [savingEdit, setSavingEdit] = useState(false);
   const [hookLabPauta, setHookLabPauta] = useState<PautaV2Admin | null>(null);
 
@@ -739,6 +740,12 @@ export default function GestaoPautasPage() {
     }
   };
 
+  useEffect(() => {
+    if (editingPauta) {
+      setEditingCompetencia(competencia);
+    }
+  }, [editingPauta?.id, competencia]);
+
   const handleSavePautaEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPauta) return;
@@ -753,13 +760,18 @@ export default function GestaoPautasPage() {
           gancho_inicial: editingPauta.gancho_inicial || "",
           semana: editingPauta.semana,
           status: editingPauta.status,
+          competencia: editingCompetencia,
           referenced_youtube_video_id: editingPauta.referenced_youtube_video_id || null,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao salvar pauta.");
       setEditingPauta(null);
-      showToast("💾 Pauta atualizada!");
+      showToast(
+        data.movedToCompetencia
+          ? `📦 Pauta movida para ${formatMonthLabel(data.movedToCompetencia, true)} e atualizada!`
+          : "💾 Pauta atualizada!"
+      );
       await loadCycles();
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -2631,7 +2643,16 @@ export default function GestaoPautasPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-gray-400 mb-1">Competência (Mês)</label>
+                <input
+                  type="month"
+                  value={editingCompetencia}
+                  onChange={(e) => setEditingCompetencia(e.target.value)}
+                  className="w-full bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2"
+                />
+              </div>
               <div>
                 <label className="block text-[11px] text-gray-400 mb-1">Semana</label>
                 <select
