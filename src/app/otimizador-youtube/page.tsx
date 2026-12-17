@@ -6,6 +6,10 @@ import { useRouter } from 'next/navigation';
 import styles from './otimizador.module.css';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { PortalSidebar } from '@/components/PortalSidebar';
+import { TitlesAuditPanel, ThumbInlineLint } from '@/components/otimizador/PackagingLintPanel';
+import { SeoQueryCheckPanel } from '@/components/otimizador/SeoQueryCheckPanel';
+import { ChaptersValidatorBar } from '@/components/otimizador/ChaptersValidatorBar';
+import { extractCandidateTitles, parseTimedTranscript } from '@/lib/youtube-tools';
 
 interface CreatorDna {
   nome_programa?: string;
@@ -38,6 +42,7 @@ interface Outputs {
   thumbnail_concept: string;
   shopping: string;
   comment: string;
+  chapters: string;
   [key: string]: string;
 }
 
@@ -204,9 +209,13 @@ export default function OtimizadorPage() {
 
   // Entradas de Conteúdo (Substituindo o Descript)
   const [transcript, setTranscript] = useState<string>('');
+  const [rawTimedTranscript, setRawTimedTranscript] = useState<string>('');
   const [fileName, setFileName] = useState<string>('');
   const [promoContent, setPromoContent] = useState<string>('');
   const [referenceUrls, setReferenceUrls] = useState<string>('');
+  const [selectedAuditTitle, setSelectedAuditTitle] = useState<string>('');
+  const [targetQueriesText, setTargetQueriesText] = useState<string>('');
+  const [isGeneratingChapters, setIsGeneratingChapters] = useState<boolean>(false);
 
   // Modelo PNG de Thumbnail da Playlist
   const [thumbnailRefUrl, setThumbnailRefUrl] = useState<string>('');
@@ -240,7 +249,8 @@ export default function OtimizadorPage() {
     tags: '',
     thumbnail_concept: '',
     shopping: '',
-    comment: ''
+    comment: '',
+    chapters: ''
   });
 
   // Estados do Gerador Nano Banana (Imagen 3)
@@ -447,7 +457,13 @@ export default function OtimizadorPage() {
         thumbnail_concept: out.thumbnail_concept || '',
         shopping: out.shopping || '',
         comment: out.comment || '',
+        chapters: out.chapters || '',
       });
+      const firstCandidate = extractCandidateTitles(out.titles || '')[0] || '';
+      setSelectedAuditTitle(firstCandidate);
+      if (Array.isArray(out.target_queries) && out.target_queries.length > 0) {
+        setTargetQueriesText(out.target_queries.join(', '));
+      }
       if (out.thumbnail_overlay_text) {
         setNanoTitle(String(out.thumbnail_overlay_text).toUpperCase());
       }
@@ -482,13 +498,15 @@ export default function OtimizadorPage() {
     setShowConfig(false);
   };
 
-  // Leitura de arquivo TXT com FileReader
+  // Leitura de arquivo TXT, SRT ou VTT com FileReader
   const handleTxtFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.name.toLowerCase().endsWith('.txt')) {
-      showToast('Por favor, selecione um arquivo de texto (.txt).');
+    const lowerName = file.name.toLowerCase();
+    const isTimedSubtitle = lowerName.endsWith('.srt') || lowerName.endsWith('.vtt');
+    if (!lowerName.endsWith('.txt') && !isTimedSubtitle) {
+      showToast('Por favor, selecione um arquivo .TXT, .SRT ou .VTT.');
       return;
     }
 
@@ -497,14 +515,84 @@ export default function OtimizadorPage() {
     reader.onload = (event) => {
       const content = event.target?.result as string;
       if (content) {
-        setTranscript(content);
-        showToast(`Arquivo "${file.name}" carregado com sucesso!`);
+        const parsed = parseTimedTranscript(content);
+        if (parsed.cues.length >= 3) {
+          setRawTimedTranscript(content);
+          setTranscript(isTimedSubtitle ? parsed.plainText : content);
+          showToast(`Arquivo "${file.name}" carregado (${parsed.cues.length} blocos com timecode preservados para Capítulos)!`);
+        } else {
+          setRawTimedTranscript('');
+          setTranscript(content);
+          showToast(`Arquivo "${file.name}" carregado com sucesso!`);
+        }
       }
     };
     reader.onerror = () => {
       showToast('Erro ao ler o arquivo selecionado.');
     };
     reader.readAsText(file);
+  };
+
+  // Gerar e validar Capítulos YouTube (7ª aba)
+  const handleGenerateChapters = async () => {
+    const sourceText = (rawTimedTranscript || transcript).trim();
+    if (!sourceText) {
+      showToast('Carregue um arquivo .TXT/.SRT/.VTT ou cole a transcrição/release do vídeo.');
+      return;
+    }
+
+    setIsGeneratingChapters(true);
+    try {
+      const res = await fetch('/api/admin/otimizador/chapters', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rawTranscript: sourceText,
+          condominoId: selectedCreatorId || undefined,
+          targetChapters: 7,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Erro ao gerar capítulos.');
+
+      setOutputs((prev) => ({
+        ...prev,
+        chapters: data.chaptersText || '',
+      }));
+      const pTok = Number(data.promptTokens || 0);
+      const cTok = Number(data.completionTokens || 0);
+      setSessionTokens((prev) => ({
+        prompt: prev.prompt + pTok,
+        completion: prev.completion + cTok,
+        total: prev.total + pTok + cTok,
+      }));
+      setActiveTab('chapters');
+      showToast(
+        data.hasTimedSource
+          ? `⏱️ Capítulos gerados com timecodes reais (${data.sourceFormat.toUpperCase()})!`
+          : '⏱️ Capítulos estimados gerados — ajuste os horários finais se necessário.'
+      );
+    } catch (err: any) {
+      showToast(`❌ ${err.message}`);
+    } finally {
+      setIsGeneratingChapters(false);
+    }
+  };
+
+  // Inserir capítulos validados diretamente na aba Descrição
+  const handleInsertChaptersIntoDescription = (chaptersBlock: string) => {
+    if (!chaptersBlock.trim()) return;
+    setOutputs((prev) => {
+      const baseDesc = (prev.description || '').trim();
+      const marker = '⏱️ CAPÍTULOS DO VÍDEO:';
+      const nextDesc = baseDesc
+        ? `${baseDesc}\n\n${marker}\n${chaptersBlock}`
+        : `${marker}\n${chaptersBlock}`;
+      return { ...prev, description: nextDesc };
+    });
+    setActiveTab('description');
+    showToast('✅ Capítulos inseridos na aba Descrição!');
   };
 
   // Upload do Modelo PNG da Thumbnail da Playlist
@@ -722,7 +810,12 @@ Texto da Capa: ${nanoTitle}
 Estilo da Capa: ${nanoStyle}
 Prompt Nano Banana: ${nanoPrompt}
 ${outputs.thumbnail_concept ? `\nIdeias & Estratégia de Thumbnail:\n${outputs.thumbnail_concept}` : ''}
-
+${outputs.chapters?.trim() ? `
+--------------------------------------------------------------------------------
+7. CAPÍTULOS / TIMESTAMPS (YOUTUBE STUDIO)
+--------------------------------------------------------------------------------
+${outputs.chapters}
+` : ''}
 ================================================================================
 Gerado automaticamente pelo Otimizador YouTube • Portal Cosmo Alma TV
 ================================================================================
@@ -915,13 +1008,19 @@ ${processedText}`;
 
       case 'thumbnail_concept':
         promptText = `Com base no release/transcrição e no estilo do canal, gere 4 conceitos de Thumbnail de Alto Impacto.
-REGRAS CRÍTICAS DE SINERGIA:
+REGRAS CRÍTICAS DE SINERGIA E ZONAS SEGURAS DE CO-BRANDING (1280x720):
 1. O texto da thumbnail NÃO DEVE REPETIR O TÍTULO. Ele deve COMPLEMENTAR com provocação ou Curiosity Gap.
 2. Texto da Thumbnail ultra curto: MÁXIMO DE 2 A 4 PALAVRAS em caixa alta (ex: "ELES ESCONDERAM", "A CHAVE OCULTA", "ISSO MUDA TUDO").
-3. Para cada um dos 4 conceitos, forneça:
+3. ZONAS SEGURAS OBRIGATÓRIAS (CRÍTICO):
+   - CANTO SUPERIOR ESQUERDO (0%–38% largura, 0%–52% altura): DEVE ficar livre (fundo escuro/limpo) porque recebe a Logo grande do Criador/Programa. NUNCA coloque texto ou rosto ali.
+   - CANTO SUPERIOR DIREITO (78%–100% largura, 0%–30% altura): livre para a chancela da Cosmo Alma TV.
+   - CANTO INFERIOR DIREITO: livre para o marcador de tempo do YouTube.
+   - POSIÇÃO DO TEXTO DA CAPA: sempre na METADE INFERIOR ESQUERDA (lower-left safe zone, abaixo da logo do criador), com o apresentador/sujeito enquadrado na METADE DIREITA.
+   - NUNCA peça para a IA desenhar logos ou selos (eles são aplicados pelo compositor).
+4. Para cada um dos 4 conceitos, forneça:
    - 🎯 Texto da Thumbnail: [2 a 4 palavras]
    - 💡 Título Complementar do Vídeo: [como jogam juntos]
-   - 🎨 Prompt para o Nano Banana (Geração de Imagem): [Prompt em inglês, cinematográfico, ultra detalhado descrevendo o sujeito, expressão facial, iluminação de contraste, cores e elementos simbólicos cósmicos de fundo].
+   - 🎨 Prompt para o Nano Banana (Geração de Imagem): [Prompt em inglês, cinematográfico, descrevendo o sujeito na metade direita, canto superior esquerdo completamente vazio/escuro para a logo do programa, e o texto posicionado exclusivamente no quadrante inferior esquerdo].
 
 ${creatorContext}
 Release / Transcrição:
@@ -1075,7 +1174,16 @@ ${processedText}`;
           contentPrompt: nanoPrompt,
           creatorName: selectedCreator?.nome_comercial,
           programName: selectedCreator?.perfil_editorial?.nome_programa,
-          referenceImages: allRefs
+          referenceImages: allRefs,
+          brandingLayout: {
+            applyCosmo: applyCosmoLogo,
+            cosmoPos: cosmoLogoPos,
+            cosmoWidth: cosmoLogoWidth,
+            applyCreator: applyCreatorLogo,
+            creatorPos: creatorLogoPos,
+            creatorWidth: creatorLogoWidth,
+            hasCreatorLogo: Boolean(creatorLogoUrl),
+          }
         })
       });
 
@@ -1160,13 +1268,17 @@ ${processedText}`;
       <div className="flex-1 flex flex-col md:h-screen md:overflow-y-auto p-4 md:p-8">
         <div className={styles.appContainer}>
           {/* Header */}
-          <div className="flex justify-between items-center border-b border-gray-800 pb-4 mb-6 flex-wrap gap-4">
+          <div className="flex justify-between items-center border-b pb-4 mb-6 flex-wrap gap-4" style={{ borderColor: 'var(--border-color)' }}>
             <div>
-              <h2 className="text-xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-white via-[#E2B042] to-amber-200">
-                ⚡ CRIADOR DE PARÂMETROS & THUMBNAILS (COSMO ALMA TV)
-              </h2>
-              <p className="text-xs text-gray-400 mt-1">
-                Motor inteligente baseado em Release (.TXT), DNA do Criador, Cérebro NotebookLM e Co-Branding Oficial
+              <h1
+                className="text-xl font-extrabold tracking-tight flex items-center gap-2"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <span style={{ color: '#D99B1E' }}>⚡</span>
+                <span>CRIADOR DE PARÂMETROS &amp; THUMBNAILS (COSMO ALMA TV)</span>
+              </h1>
+              <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+                Motor inteligente baseado em Release/Transcrição (.TXT, .SRT, .VTT), DNA do Criador, Cérebro SEO/GEO e Co-Branding Oficial
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1452,7 +1564,7 @@ ${processedText}`;
               <div className={styles.glassCard}>
                 <div className="flex justify-between items-center mb-2">
                   <label className="text-xs font-bold text-[#E2B042] uppercase tracking-wider">
-                    📄 3. Release ou Transcrição (.TXT)
+                    📄 3. Release ou Transcrição (.TXT / .SRT / .VTT)
                   </label>
                   {fileName && (
                     <span className="text-[10px] text-green-400 bg-green-950/50 px-2 py-0.5 rounded border border-green-800">
@@ -1463,7 +1575,7 @@ ${processedText}`;
 
                 <input
                   type="file"
-                  accept=".txt"
+                  accept=".txt,.srt,.vtt"
                   ref={fileInputRef}
                   onChange={handleTxtFileUpload}
                   style={{ display: 'none' }}
@@ -1475,10 +1587,10 @@ ${processedText}`;
                 >
                   <span className="text-2xl">📁</span>
                   <span className="text-xs text-gray-200 font-semibold">
-                    Clique para selecionar arquivo .TXT
+                    Clique para selecionar .TXT, .SRT ou .VTT
                   </span>
                   <span className="text-[10px] text-gray-400">
-                    Ou cole o texto diretamente na caixa abaixo
+                    Ou cole o texto diretamente na caixa abaixo (.SRT/.VTT geram capítulos com timecodes exatos)
                   </span>
                 </div>
 
@@ -1611,15 +1723,21 @@ ${processedText}`;
                     >
                       💬 1º Comentário
                     </button>
+                    <button 
+                      className={`${styles.tabBtn} ${activeTab === 'chapters' ? styles.active : ''}`}
+                      onClick={() => setActiveTab('chapters')}
+                    >
+                      ⏱️ Capítulos
+                    </button>
                   </div>
                 </div>
 
                 {/* Conteúdo da Aba Ativa (Editável) */}
                 <div className={styles.paneContent} style={{ position: 'relative', flex: 1, marginTop: '1rem', minHeight: '380px' }}>
-                  {isGenerating ? (
+                  {isGenerating || isGeneratingChapters ? (
                     <div className={styles.emptyState}>
                       <span className={`${styles.statusTag} ${styles.loading}`} style={{ fontSize: '1rem', padding: '10px 20px' }}>
-                        ✨ Gerando parâmetro com Gemini...
+                        {isGeneratingChapters ? '⏱️ Estruturando e validando capítulos...' : '✨ Gerando parâmetro com Gemini...'}
                       </span>
                     </div>
                   ) : outputs[activeTab] ? (
@@ -1653,15 +1771,42 @@ ${processedText}`;
                         value={outputs[activeTab]}
                         onChange={(e) => handleEditOutput(e.target.value)}
                         placeholder="Edite o conteúdo gerado aqui..."
-                        style={{ flex: 1, minHeight: '360px', padding: '1rem', lineHeight: '1.6' }}
+                        style={{ flex: 1, minHeight: '280px', padding: '1rem', lineHeight: '1.6' }}
                       />
+                      {activeTab === 'titles' && (
+                        <TitlesAuditPanel
+                          titlesText={outputs.titles}
+                          thumbText={nanoTitle}
+                          selectedTitle={selectedAuditTitle || extractCandidateTitles(outputs.titles)[0] || ''}
+                          onSelectTitle={(t) => {
+                            setSelectedAuditTitle(t);
+                            showToast('Título selecionado como principal para auditoria SEO e Capa.');
+                          }}
+                        />
+                      )}
+                      {activeTab === 'description' && (
+                        <SeoQueryCheckPanel
+                          title={selectedAuditTitle || extractCandidateTitles(outputs.titles)[0] || ''}
+                          description={outputs.description}
+                          tagsText={outputs.tags}
+                          targetQueriesText={targetQueriesText}
+                          onChangeTargetQueriesText={setTargetQueriesText}
+                        />
+                      )}
+                      {activeTab === 'chapters' && (
+                        <ChaptersValidatorBar
+                          chaptersText={outputs.chapters}
+                          hasTimedSource={Boolean(rawTimedTranscript) || parseTimedTranscript(transcript).cues.length >= 6}
+                          onInsertIntoDescription={handleInsertChaptersIntoDescription}
+                        />
+                      )}
                     </div>
                   ) : (
                     <div className={styles.emptyState}>
                       <span className={styles.emptyIcon}>⚡</span>
                       <h3 className="text-base font-bold text-white">Pronto para Gerar</h3>
                       <p className="text-xs text-gray-400 max-w-md">
-                        Carregue o release/transcrição (.TXT), selecione o criador e clique nos botões abaixo para gerar os parâmetros completos do vídeo.
+                        Carregue o release/transcrição (.TXT, .SRT ou .VTT), selecione o criador e clique nos botões abaixo para gerar os parâmetros completos do vídeo.
                       </p>
                     </div>
                   )}
@@ -1672,44 +1817,52 @@ ${processedText}`;
                   <button 
                     className={`${styles.btn} ${styles.btnPrimary}`} 
                     onClick={() => generateContent('titles')}
-                    disabled={isGenerating || !transcript.trim()}
+                    disabled={isGenerating || isGeneratingChapters || !transcript.trim()}
                   >
                     ✨ Gerar Títulos
                   </button>
                   <button 
                     className={`${styles.btn} ${styles.btnPrimary}`} 
                     onClick={() => generateContent('description')}
-                    disabled={isGenerating || !transcript.trim()}
+                    disabled={isGenerating || isGeneratingChapters || !transcript.trim()}
                   >
                     📝 Gerar Descrição
                   </button>
                   <button 
                     className={`${styles.btn} ${styles.btnPrimary}`} 
                     onClick={() => generateContent('tags')}
-                    disabled={isGenerating || !transcript.trim()}
+                    disabled={isGenerating || isGeneratingChapters || !transcript.trim()}
                   >
                     🏷️ Gerar Tags
                   </button>
                   <button 
                     className={`${styles.btn} ${styles.btnSuccess}`} 
                     onClick={() => generateContent('thumbnail_concept')}
-                    disabled={isGenerating || !transcript.trim()}
+                    disabled={isGenerating || isGeneratingChapters || !transcript.trim()}
                   >
                     🖼️ Ideias & Prompt Thumb
                   </button>
                   <button 
                     className={`${styles.btn} ${styles.btnSecondary}`} 
                     onClick={() => generateContent('shopping')}
-                    disabled={isGenerating || !transcript.trim()}
+                    disabled={isGenerating || isGeneratingChapters || !transcript.trim()}
                   >
                     🛍️ YouTube Shopping
                   </button>
                   <button 
                     className={`${styles.btn} ${styles.btnSecondary}`} 
                     onClick={() => generateContent('comment')}
-                    disabled={isGenerating || !transcript.trim()}
+                    disabled={isGenerating || isGeneratingChapters || !transcript.trim()}
                   >
                     💬 1º Comentário
+                  </button>
+                  <button 
+                    className={`${styles.btn} ${styles.btnSecondary}`} 
+                    onClick={handleGenerateChapters}
+                    disabled={isGenerating || isGeneratingChapters || !transcript.trim()}
+                    title="Gera capítulos com validação automática das regras oficiais do YouTube (00:00, mín. 3, >= 10s)"
+                  >
+                    {isGeneratingChapters ? '⏳ Capítulos...' : '⏱️ Gerar Capítulos'}
                   </button>
                   <button 
                     className={`${styles.btn}`}
@@ -1942,6 +2095,10 @@ ${processedText}`;
                   placeholder="Ex: UMA CARTA DE 1959 GANHOU VIDA..."
                   style={{ fontSize: '0.95rem', fontWeight: 600 }}
                 />
+                <ThumbInlineLint
+                  thumbText={nanoTitle}
+                  referenceTitle={selectedAuditTitle || extractCandidateTitles(outputs.titles)[0] || ''}
+                />
               </div>
 
               {/* 2. Thumbnail Style (Dropdown com estilos) */}
@@ -2048,8 +2205,11 @@ ${processedText}`;
               {/* Grid com as opções geradas de Thumbnail com Co-Branding */}
               {nanoImages.length > 0 && (
                 <div className="mt-6 pt-6 border-t border-gray-800">
-                  <div className="flex justify-between items-center mb-3">
-                    <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                  <div className="flex justify-between items-center mb-3 flex-wrap gap-2">
+                    <h3
+                      className="text-sm font-bold uppercase tracking-wider flex items-center gap-2"
+                      style={{ color: '#f8fafc' }}
+                    >
                       <span>🖼️</span> Thumbnails com Co-Branding ({nanoTitle})
                     </h3>
                     <span className="text-xs text-green-400 font-semibold">
@@ -2067,8 +2227,8 @@ ${processedText}`;
                         />
                         <div className={styles.nanoThumbCardBody}>
                           <div>
-                            <span className="text-xs font-bold text-white">Opção {idx + 1}</span>
-                            <span className="text-[10px] text-gray-400 block">Formato PNG • 1280x720</span>
+                            <span className="text-xs font-bold" style={{ color: '#f8fafc' }}>Opção {idx + 1}</span>
+                            <span className="text-[10px] block" style={{ color: '#94a3b8' }}>Formato PNG • 1280x720</span>
                           </div>
                           <button
                             onClick={() => handleDownloadThumbnail(img.dataUrl, idx)}

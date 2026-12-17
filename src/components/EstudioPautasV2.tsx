@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { LaboratorioRoteiros } from "@/components/LaboratorioRoteiros";
+import { HookLabModal, HookScoreBadge } from "@/components/pautas/HookLabModal";
 
 interface TitleOption {
   tipo: string;
@@ -168,6 +169,7 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
   const [generatingScriptId, setGeneratingScriptId] = useState<string | null>(null);
   const [savingScript, setSavingScript] = useState(false);
   const [sendingEditId, setSendingEditId] = useState<string | null>(null);
+  const [hookLabPauta, setHookLabPauta] = useState<PautaV2 | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -420,9 +422,21 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
           </p>
 
           {pauta.gancho_inicial && (
-            <div className="bg-surface-low border border-outline-variant rounded-lg px-2.5 py-2 text-[11px] text-on-surface-variant italic line-clamp-2">
-              <span className="font-bold not-italic text-amber-800 dark:text-[#E2B042]">Gancho: </span>
-              &ldquo;{pauta.gancho_inicial}&rdquo;
+            <div className="bg-surface-low border border-outline-variant rounded-lg px-2.5 py-2 text-[11px] text-on-surface-variant space-y-1.5">
+              <div className="italic line-clamp-2">
+                <span className="font-bold not-italic text-amber-800 dark:text-[#E2B042]">Gancho: </span>
+                &ldquo;{pauta.gancho_inicial}&rdquo;
+              </div>
+              <div className="flex items-center justify-between gap-1.5">
+                <HookScoreBadge hook={pauta.gancho_inicial} compact />
+                <button
+                  type="button"
+                  onClick={() => setHookLabPauta(pauta)}
+                  className="text-[10px] font-bold text-amber-800 dark:text-[#E2B042] hover:underline cursor-pointer"
+                >
+                  ✨ Lapidar Gancho
+                </button>
+              </div>
             </div>
           )}
 
@@ -1034,9 +1048,21 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
                     </p>
 
                     {pauta.gancho_inicial && (
-                      <div className="bg-surface-low border border-outline-variant rounded-xl p-3">
-                        <div className="text-[10px] font-bold text-amber-800 dark:text-[#E2B042] uppercase mb-1">
-                          🎯 Gancho Inicial
+                      <div className="bg-surface-low border border-outline-variant rounded-xl p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="text-[10px] font-bold text-amber-800 dark:text-[#E2B042] uppercase">
+                            🎯 Gancho Inicial
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <HookScoreBadge hook={pauta.gancho_inicial} />
+                            <button
+                              type="button"
+                              onClick={() => setHookLabPauta(pauta)}
+                              className="px-2 py-0.5 rounded bg-[#E2B042]/15 text-amber-800 dark:text-[#E2B042] border border-[#E2B042]/35 hover:bg-[#E2B042]/25 text-[10px] font-bold cursor-pointer"
+                            >
+                              ✨ Lapidar (5 variações)
+                            </button>
+                          </div>
                         </div>
                         <p className="text-xs text-on-surface italic">&ldquo;{pauta.gancho_inicial}&rdquo;</p>
                       </div>
@@ -1439,6 +1465,29 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
             </div>
           </div>
         </div>
+      )}
+      {hookLabPauta && (
+        <HookLabModal
+          pautaId={hookLabPauta.id}
+          pautaTitle={hookLabPauta.titulo}
+          currentHook={hookLabPauta.gancho_inicial || ""}
+          apiUrl={`/api/condominos/${creatorId}/pautas-v2/${hookLabPauta.id}/hook-variants`}
+          onApplyHook={async (newHook) => {
+            const res = await fetch(
+              `/api/condominos/${creatorId}/pautas-v2/${hookLabPauta.id}/hook-variants`,
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ gancho_inicial: newHook }),
+              }
+            );
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "Falha ao atualizar gancho.");
+            showToast("🎯 Gancho atualizado na pauta!");
+            await fetchPautas();
+          }}
+          onClose={() => setHookLabPauta(null)}
+        />
       )}
     </div>
   );

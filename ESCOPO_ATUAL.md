@@ -21,9 +21,9 @@ O **Portal Egrégora** é o sistema operacional completo do condomínio audiovis
 | Dimensão | Estado Atual |
 | :--- | :--- |
 | **Stack Principal** | Next.js `16.5.0` (App Router, Webpack, `src/proxy.ts`), React 19, TypeScript, Tailwind CSS 4 |
-| **Banco de Dados** | MySQL 8 na Hostinger (`mysql2/promise`), **28 tabelas** (`database/mysql_schema.sql`) |
-| **APIs Backend** | **79 Route Handlers** (`src/app/api/**/route.ts`) |
-| **Agentes de IA (Skills)** | **6 Skills ativas** + **8 DNAs de criadores** versionados em `editorial-vault/` |
+| **Banco de Dados** | MySQL 8 na Hostinger (`mysql2/promise`), **29 tabelas** (`database/mysql_schema.sql`) |
+| **APIs Backend** | **83 Route Handlers** (`src/app/api/**/route.ts`) |
+| **Agentes & Ferramentas IA** | **6 Skills ativas** + **8 DNAs de criadores** (`editorial-vault/`) + **Núcleo Determinístico YouTube PT-BR** (`src/lib/youtube-tools/`) |
 | **Hospedagem & Deploy** | Hostinger Node.js 22 (Phusion Passenger), empacotado via `npm run pack:source` |
 | **Design System** | Stitch Light-First (`#F8F9FC` / `#FFFFFF` / Azul Safira `#0035B9`) + CTAs Ouro Cosmo (`#E2B042`) + Modo Escuro (`#11131B`) |
 
@@ -124,6 +124,8 @@ Organizado com *progressive disclosure* em duas abas:
     - **Calendário Mensal (4×4):** Semanas 1 a 4 com slots para 1 Longo + 3 Shorts por semana e criação manual de slots vazios.
     - **Kanban Drag-and-Drop (4 colunas):** `Rascunho IA` → `Revisão Produção` → `Liberada p/ Criador` → `Gravada / Edição` (com status ao vivo da pós-produção).
     - **Lista Detalhada:** filtros por formato, semana e revisão, com edição inline de título, sinopse e gancho.
+  - **Termômetro & Laboratório de Ganchos (21 Fórmulas PT-BR):** score heurístico em tempo real (`0–100`) sobre 5 propriedades (`Especificidade`, `Endereçamento`, `Tensão/Valor`, `Curiosidade`, `Brevidade`) + geração de **5 variações ranqueadas** (`POST /api/admin/pautas-v2/[pautaId]/hook-variants`) com aplicação em 1 clique.
+  - **Radar de Outliers (`📡 Radar de Outliers`):** monitoramento de até 5 canais públicos de referência por criador (ou lista compartilhada) via YouTube Data API v3 com cache de 24h (`youtube_outlier_cache`), ranqueamento por **múltiplo sobre a mediana do próprio canal** (`≥ 4` vídeos), adaptação autoral ao DNA via IA (`POST /api/admin/pautas-v2/outliers`) e envio direto para o Calendário Mensal respeitando a trava anti-duplicidade `≥ 75%`.
   - **Envio ao Criador (E-mail + WhatsApp):** modal dedicado que publica o ciclo, garante acesso do criador em `auth_users`, dispara **E-mail HTML executivo** via SMTP Hostinger (com opção de envio de teste) e gera mensagem enxuta pronta para **WhatsApp (`wa.me`)**.
 - **Aba `Telemetria IA`:** resumo e histórico completo de `agent_runs` (agente, criador, modelo, tokens de entrada/saída, latência, custo estimado em USD e status).
 
@@ -138,6 +140,7 @@ Organizado com *progressive disclosure* em duas abas:
   - Navegação da Área do Criador no **topo horizontal** (100% da largura livre para pautas e roteiros).
   - **Calendário Editorial — Competências** (faixa horizontal de 6 meses com contagem de Longos/Shorts e status por mês) + **3 visualizações:** `📅 Calendário (4 Semanas)` (1 Longo + 3 Shorts por semana), `🗂️ Meu Kanban` (3 colunas com progresso 1/5→5/5 da pós-produção) e `📋 Lista Detalhada`.
   - **Copiloto de Ideia Original (Via Rápida):** criador sugere temas próprios; a Skill 2 avalia aderência ao DNA e anti-duplicidade e aprova automaticamente se inédito (`< 75%`) e sem violação de linhas vermelhas.
+  - **Termômetro & Laboratório de Ganchos (21 Fórmulas PT-BR):** exibe a nota heurística (`0–100`) do gancho em cada pauta e permite gerar **5 variações na voz autoral do criador** (`/api/condominos/[id]/pautas-v2/[pautaId]/hook-variants`, 100% sanitizado com `forCreator: true` e zero menções a thumbnail).
   - **Gerador de Roteiro (Skill 3):** roteiros longos em 4 blocos ou Shorts inéditos (`< 60s` com CTA para vídeo longo existente), modo **Teleprompter**, exportação `.md` / `.txt` / `.docx` e botão **1 clique "Enviar p/ Edição"** (cria demanda em `demandas_edicao`, move a pauta para `Gravada` e registra automaticamente na fila do `/otimizador-youtube`).
 
 #### 2.3 Gestão de Editores & Pós-Produção (`/gestao-editores`)
@@ -147,8 +150,12 @@ Organizado com *progressive disclosure* em duas abas:
 - **Fechamento Financeiro de Editores:** cálculo automático de vídeos entregues no mês, envio de extrato por e-mail e liquidação PIX integrada a `transacoes_financeiras`.
 
 #### 2.4 Otimizador YouTube SEO/GEO & Thumbnails (`/otimizador-youtube`)
-- **Uso Exclusivo Gestão:** combinação do DNA Editorial do criador + `src/app/otimizador-youtube/cerebro_seo_geo.md` + transcrições importadas direto da **API do Descript** (`/api/descript/*`) + leitura segura anti-SSRF de URLs de referência.
-- **Integração Direta Edição & Pautas V2 (Skill 4):** painel `📥 0. Fila da Edição & Pautas V2` que puxa automaticamente pautas enviadas para edição, vídeos finalizados (`PRONTO_PUBLICACAO`) e demandas avulsas da Gestão de Editores (com filtros rápidos e atalho para o Drive), gerando em 1 clique todos os **6 outputs** (`Títulos`, `Descrição GEO`, `Tags`, `Conceito de Thumbnail`, `YouTube Shopping` e `Primeiro Comentário Fixado`) + texto de capa automático.
+- **Uso Exclusivo Gestão:** combinação do DNA Editorial do criador + `src/app/otimizador-youtube/cerebro_seo_geo.md` + upload/cola de **Release ou Transcrição (`.TXT`, `.SRT` ou `.VTT`)** + links promocionais + leitura segura anti-SSRF de URLs de referência/NotebookLM. *(Descript descartado do fluxo operacional).*
+- **Integração Direta Edição & Pautas V2 (Skill 4):** painel `📥 0. Fila da Edição & Pautas V2` que puxa automaticamente pautas enviadas para edição, vídeos finalizados (`PRONTO_PUBLICACAO`) e demandas avulsas da Gestão de Editores (com filtros rápidos e atalho para o Drive), gerando em 1 clique todos os **7 outputs** (`Títulos`, `Descrição GEO`, `Tags`, `Thumbnail & Prompts`, `YouTube Shopping`, `1º Comentário` e `⏱️ Capítulos`) + texto de capa automático e exportação unificada em `.TXT`.
+- **Auditoria em Tempo Real Título × Capa & Teste das 3 Buscas (SEO/GEO):**
+  - Na aba `🏷️ Títulos` e no campo `Thumbnail title` do Nano Banana: lint determinístico instantâneo (zero tokens) exibindo preview de corte mobile (`40 chars`), limite desktop (`60/70 chars`), contagem de palavras na capa (ideal 2–4) e alerta vermelho de palavras repetidas entre Título e Capa.
+  - Na aba `📝 Descrição`: **Teste das 3 Buscas Reais**, auditando se os termos pesquisados aparecem no Título e nas 2 primeiras linhas da Descrição (âncora GEO).
+- **Gerador e Validador Oficial de Capítulos (`⏱️ Capítulos` + `/api/admin/otimizador/chapters`):** detecta fronteiras reais em arquivos `.SRT`/`.VTT` (ou estrutura estimada em `.TXT`/roteiro), retitula cada bloco na voz do criador, valida em tempo real as 3 regras obrigatórias do YouTube (`00:00`, mínimo de 3 capítulos, intervalo `≥ 10s`), permite inserção em 1 clique na Descrição e inclui o bloco no pacote `.TXT`.
 - **Estúdio Nano Banana (Thumbnails 16:9):** geração multimodal de 3 variações de imagem com **compositor HD (1280×720)** aplicando co-branding ajustável das duas marcas (chancela **Cosmo Alma TV** + selo do **Criador**).
 
 ---
@@ -194,14 +201,13 @@ Organizado com *progressive disclosure* em duas abas:
 | **Assinafy v1** | Envio de minutas `.docx`, assinatura eletrônica e consulta de vigência (6m) | Webhook `/api/webhooks/assinafy` (fail-closed com `WEBHOOK_SECRET`, evento `document_ready`) |
 | **YouTube Data API v3** | Estatísticas do canal, auditoria semanal de uploads e catálogo de playlists | `YOUTUBE_API_KEY` + `/api/admin/cron/youtube` |
 | **YouTube Analytics API v2** | Watch Time, Retenção Média, Retenção 30s orgânica e Inscritos Ganhos | OAuth 2.0 (`/api/admin/youtube/oauth/*`), tokens cifrados **AES-256-GCM** |
-| **Google Gemini AI Studio** | Orquestração das 6 Skills, embeddings anti-duplicidade e Nano Banana 16:9 | `PAUTAS_GEMINI_API_KEY` / `GEMINI_API_KEY` |
-| **Descript API** | Importação de projetos e transcrições no Otimizador YouTube | `/api/descript/{projects,export-transcript}` |
+| **Google Gemini AI Studio** | Orquestração das 6 Skills, embeddings anti-duplicidade, Laboratório de Ganchos, Capítulos e Nano Banana 16:9 | `PAUTAS_GEMINI_API_KEY` / `GEMINI_API_KEY` |
 | **SMTP Hostinger** | Magic Links, boas-vindas, notificações de pautas, treinamentos e briefings | `smtp.hostinger.com:465` (leitura dinâmica de credenciais) |
 | **Cloudflare Turnstile** | Proteção anti-bot no formulário público de onboarding | Validação server-side em `/api/condominos` |
 
 ---
 
-## 7. Banco de Dados MySQL 8 (28 Tabelas) e Segurança
+## 7. Banco de Dados MySQL 8 (29 Tabelas) e Segurança
 
 Definido em `database/mysql_schema.sql` (`InnoDB`, `utf8mb4_unicode_ci`):
 
@@ -212,7 +218,7 @@ Definido em `database/mysql_schema.sql` (`InnoDB`, `utf8mb4_unicode_ci`):
 - **Academia Cosmo LMS (4):** `treinamento_modulos`, `treinamento_aulas`, `treinamento_progresso`, `treinamento_comentarios`
 - **Pós-Produção / Editores (3):** `editores`, `demandas_edicao`, `fechamentos_editores`
 - **IA Editorial Legado v1 (2):** `pautas_sugeridas`, `roteiros_criador`
-- **Orquestração de Agentes IA v2 (4):** `youtube_videos_catalog`, `editorial_cycles`, `pautas_v2`, `agent_runs`
+- **Orquestração de Agentes IA v2 & Outliers (5):** `youtube_videos_catalog`, `editorial_cycles`, `pautas_v2`, `agent_runs`, `youtube_outlier_cache`
 - **YouTube OAuth & Diretoria (3):** `youtube_oauth_tokens`, `youtube_video_analytics`, `executive_briefings`
 - **Auditoria (1):** `system_logs`
 

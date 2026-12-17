@@ -13,12 +13,15 @@ Este arquivo funciona como a base de conhecimento permanente (o "cérebro") do O
 ---
 
 ## 2. REGRAS DE SEO E EMBALAGEM DE YOUTUBE 2026
-* **Títulos:** Palavras-chave essenciais (ex: "Escorpião", "Mente Quântica") sempre nos primeiros 50 caracteres. Títulos com menos de 70 caracteres.
+* **Títulos:** Palavras-chave essenciais (ex: "Escorpião", "Mente Quântica") sempre nos primeiros **40 caracteres** (ponto de corte do feed mobile) e no máximo 50 caracteres (desktop corta perto de 60). Títulos com menos de 70 caracteres no total. Máximo de 2 palavras em CAIXA ALTA.
 * **Sinergia Título + Texto de Thumbnail (Regra de Ouro):**
   * O texto da Thumbnail **NÃO PODE REPETIR O TÍTULO**.
   * O título entrega o **Tema + SEO + Clareza** (o que o algoritmo lê).
   * O texto da Thumbnail entrega a **Curiosidade + Choque + Provocação** (o que o olho humano clica no celular).
   * Tamanho ideal da Thumbnail: **2 a 4 palavras no máximo**, fontes grandes e legíveis em telas pequenas (ex: "ELES ESCONDERAM", "ISSO MUDA TUDO", "A CHAVE OCULTA").
+* **Teste das 3 Buscas Reais (Query Test):**
+  * Antes de finalizar a embalagem, definir as **3 frases exatas** que um espectador real digitaria na busca do YouTube ou em IAs (SearchGPT/Gemini).
+  * Os termos dessas buscas devem aparecer no **Título principal** e nas **2 primeiras linhas da Descrição** (primeiros 150 caracteres).
 * **Tags Estruturadas (5 + 5 a 8):**
   * 5 Keywords Principais de Cauda Curta: termos amplos de alto volume e relevância nuclear (ex: "física quântica", "espiritualidade", "leis do universo").
   * 5 a 8 Tags de Cauda Longa: perguntas e frases reais digitadas na busca (ex: "como sintonizar a mente quântica", "qual o significado espiritual do eclipse").

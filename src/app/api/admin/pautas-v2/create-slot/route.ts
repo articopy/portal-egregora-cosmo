@@ -27,6 +27,14 @@ export async function POST(request: Request) {
       body?.status === "approved" || body?.status === "production_review"
         ? body.status
         : "ai_draft";
+    const outlierSourceUrl =
+      typeof body?.outlier_source_url === "string" && body.outlier_source_url.trim()
+        ? body.outlier_source_url.trim().slice(0, 500)
+        : null;
+    const outlierMultiple =
+      typeof body?.outlier_multiple === "number" && Number.isFinite(body.outlier_multiple)
+        ? Number(body.outlier_multiple)
+        : null;
 
     if (!condominoId || !/^\d{4}-\d{2}$/.test(competencia)) {
       return NextResponse.json({ detail: "condominoId e competencia (YYYY-MM) são obrigatórios." }, { status: 400 });
@@ -80,11 +88,17 @@ export async function POST(request: Request) {
         dedup.embedding ? JSON.stringify(dedup.embedding) : null,
         status,
         JSON.stringify({
-          origem: "manual_gestao",
+          origem: outlierSourceUrl ? "radar_outliers" : "manual_gestao",
           alerta_duplicidade: dedup.isDuplicate,
           similarity_score: dedup.maxSimilarity,
           closest_match: dedup.closestMatch,
           method: dedup.method,
+          ...(outlierSourceUrl
+            ? {
+                outlier_source_url: outlierSourceUrl,
+                outlier_multiple: outlierMultiple,
+              }
+            : {}),
         }),
         nowSql,
         nowSql,

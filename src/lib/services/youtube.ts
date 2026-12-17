@@ -239,3 +239,108 @@ export async function fetchEnrichedPlaylistVideos(
 
   return enriched;
 }
+
+export interface ResolvedReferenceChannel {
+  channelKey: string;
+  channelId: string;
+  channelTitle: string;
+  uploadsPlaylistId: string;
+}
+
+/**
+ * Resolve um identificador público do YouTube (@handle, URL de canal, UC..., ou Playlist PL...)
+ * para uso no Radar de Outliers usando apenas a YouTube Data API v3 oficial (1 unidade de quota).
+ */
+export async function resolveYoutubeReferenceChannel(
+  rawInput: string
+): Promise<ResolvedReferenceChannel> {
+  const apiKey = (process.env.YOUTUBE_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new Error("YOUTUBE_API_KEY não configurada no servidor.");
+  }
+
+  const trimmed = String(rawInput || "").trim();
+  if (!trimmed) {
+    throw new Error("Informe um @handle, URL de canal ou ID do YouTube.");
+  }
+
+  // Extrai handle, channelId ou playlistId de URL ou texto direto
+  let handle: string | null = null;
+  let channelId: string | null = null;
+  let playlistId: string | null = null;
+
+  const listMatch = trimmed.match(/[?&]list=([A-Za-z0-9_-]{10,})/);
+  if (listMatch) {
+    playlistId = listMatch[1];
+  } else if (/^(PL|UU)[A-Za-z0-9_-]{10,}$/.test(trimmed)) {
+    playlistId = trimmed;
+  }
+
+  const channelUrlMatch = trimmed.match(/youtube\.com\/channel\/(UC[A-Za-z0-9_-]{10,})/i);
+  if (channelUrlMatch) {
+    channelId = channelUrlMatch[1];
+  } else if (/^UC[A-Za-z0-9_-]{10,}$/.test(trimmed)) {
+    channelId = trimmed;
+  }
+
+  const handleUrlMatch = trimmed.match(/youtube\.com\/@([A-Za-z0-9._-]{2,60})/i);
+  if (handleUrlMatch) {
+    handle = handleUrlMatch[1];
+  } else if (/^@?[A-Za-z0-9._-]{2,60}$/.test(trimmed) && !channelId && !playlistId) {
+    handle = trimmed.replace(/^@/, "");
+  }
+
+  if (playlistId && !channelId && !handle) {
+    return {
+      channelKey: `pl:${playlistId}`,
+      channelId: playlistId,
+      channelTitle: `Playlist ${playlistId.slice(0, 12)}`,
+      uploadsPlaylistId: playlistId,
+    };
+  }
+
+  const url = new URL("https://www.googleapis.com/youtube/v3/channels");
+  url.searchParams.set("key", apiKey);
+  url.searchParams.set("part", "snippet,contentDetails");
+  if (channelId) {
+    url.searchParams.set("id", channelId);
+  } else if (handle) {
+    url.searchParams.set("forHandle", handle);
+  } else {
+    throw new Error(
+      `Formato não reconhecido ("${trimmed.slice(0, 40)}"). Use @handle, link do canal YouTube, ID UC... ou playlist PL...`
+    );
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6000);
+  try {
+    const res = await fetch(url.toString(), { signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`YouTube channels erro (${res.status}): ${errText.slice(0, 220)}`);
+    }
+    const data = await res.json();
+    const item = data?.items?.[0];
+    if (!item?.id) {
+      throw new Error(`Canal "${trimmed}" não encontrado na YouTube Data API.`);
+    }
+    const resolvedId = String(item.id);
+    const uploads =
+      item?.contentDetails?.relatedPlaylists?.uploads ||
+      (resolvedId.startsWith("UC") ? "UU" + resolvedId.slice(2) : resolvedId);
+    return {
+      channelKey: `ch:${resolvedId}`,
+      channelId: resolvedId,
+      channelTitle: String(item?.snippet?.title || trimmed).slice(0, 200),
+      uploadsPlaylistId: String(uploads),
+    };
+  } catch (err: any) {
+    clearTimeout(timeoutId);
+    if (err?.name === "AbortError") {
+      throw new Error(`Tempo limite esgotado ao resolver canal "${trimmed}".`);
+    }
+    throw err;
+  }
+}

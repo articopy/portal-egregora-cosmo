@@ -551,4 +551,19 @@ CREATE TABLE IF NOT EXISTS `executive_briefings` (
   KEY `idx_exec_briefings_comp` (`competencia`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- -----------------------------------------------------------------------------
+-- 15. Radar de Outliers — Cache 24h de Canais Públicos de Referência
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `youtube_outlier_cache` (
+  `channel_key` VARCHAR(160) NOT NULL,
+  `channel_id` VARCHAR(128) NOT NULL,
+  `channel_title` VARCHAR(255) NOT NULL,
+  `uploads_playlist_id` VARCHAR(128) NOT NULL,
+  `videos_json` LONGTEXT NOT NULL,
+  `videos_count` INT NOT NULL DEFAULT 0,
+  `fetched_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`channel_key`),
+  KEY `idx_outlier_cache_fetched` (`fetched_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

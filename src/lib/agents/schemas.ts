@@ -235,6 +235,8 @@ export const Skill4SeoGeoOutputSchema = z.object({
   thumbnail_overlay_text: z.string().min(2).max(60).default("A CHAVE OCULTA"),
   shopping: z.string().min(10),
   comment: z.string().min(10),
+  chapters: z.string().optional().default(""),
+  target_queries: z.array(z.string().min(2).max(120)).max(5).optional().default([]),
 });
 
 export type Skill4SeoGeoOutput = z.infer<typeof Skill4SeoGeoOutputSchema>;

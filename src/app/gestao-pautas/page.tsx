@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { fetchCurrentUser } from "@/lib/client-auth";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PortalSidebar } from "@/components/PortalSidebar";
+import { HookLabModal, HookScoreBadge } from "@/components/pautas/HookLabModal";
+import { OutlierDraftForSlot, OutlierRadarDrawer } from "@/components/pautas/OutlierRadarDrawer";
 
 interface CreatorSummary {
   id: string;
@@ -225,6 +227,7 @@ export default function GestaoPautasPage() {
   // Edição inline de pauta
   const [editingPauta, setEditingPauta] = useState<PautaV2Admin | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [hookLabPauta, setHookLabPauta] = useState<PautaV2Admin | null>(null);
 
   // Modal de criação manual em slot do Calendário
   const [slotModal, setSlotModal] = useState<{
@@ -236,7 +239,9 @@ export default function GestaoPautasPage() {
   const [slotGancho, setSlotGancho] = useState("");
   const [slotRefVideo, setSlotRefVideo] = useState("");
   const [slotStatus, setSlotStatus] = useState<"ai_draft" | "approved">("approved");
+  const [slotOutlierMeta, setSlotOutlierMeta] = useState<{ url: string; multiple: number } | null>(null);
   const [creatingSlot, setCreatingSlot] = useState(false);
+  const [outlierRadarOpen, setOutlierRadarOpen] = useState(false);
 
   // Modal de Notificação (E-mail + WhatsApp)
   const [notifyModal, setNotifyModal] = useState<{
@@ -655,6 +660,8 @@ export default function GestaoPautasPage() {
           gancho_inicial: slotGancho,
           referenced_youtube_video_id: slotModal.formato === "short_12_month" ? slotRefVideo || null : null,
           status: slotStatus,
+          outlier_source_url: slotOutlierMeta?.url || undefined,
+          outlier_multiple: slotOutlierMeta?.multiple || undefined,
         }),
       });
       const data = await res.json();
@@ -664,6 +671,7 @@ export default function GestaoPautasPage() {
       setSlotSinopse("");
       setSlotGancho("");
       setSlotRefVideo("");
+      setSlotOutlierMeta(null);
       showToast(
         `✅ Pauta adicionada na Semana ${slotModal.semana}! Similaridade calculada: ${Math.round(
           (data.similarityScore || 0) * 100
@@ -1157,6 +1165,14 @@ export default function GestaoPautasPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOutlierRadarOpen(true)}
+                        className="px-3 py-2 rounded-lg text-xs font-bold bg-[#E2B042]/15 border border-[#E2B042]/45 hover:bg-[#E2B042]/25 text-[#E2B042] cursor-pointer"
+                        title="Descobrir vídeos que furaram a bolha em canais de referência do nicho"
+                      >
+                        📡 Radar de Outliers
+                      </button>
                       <button
                         onClick={() => router.push("/gestao-editores")}
                         className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#111622] border border-gray-700 hover:border-purple-400 text-purple-200 cursor-pointer"
@@ -1762,8 +1778,21 @@ export default function GestaoPautasPage() {
                           )}
 
                           {p.gancho_inicial && (
-                            <div className="text-[11px] text-gray-400 bg-[#111622] p-2.5 rounded-lg">
-                              <strong className="text-[#E2B042]">Gancho:</strong> {p.gancho_inicial}
+                            <div className="text-[11px] text-gray-400 bg-[#111622] p-2.5 rounded-lg flex items-start justify-between gap-2 flex-wrap">
+                              <div className="flex-1 min-w-0">
+                                <strong className="text-[#E2B042]">Gancho:</strong> {p.gancho_inicial}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <HookScoreBadge hook={p.gancho_inicial} />
+                                <button
+                                  type="button"
+                                  onClick={() => setHookLabPauta(p)}
+                                  className="px-2 py-0.5 rounded bg-[#E2B042]/15 text-[#E2B042] border border-[#E2B042]/35 hover:bg-[#E2B042]/25 text-[10px] font-bold cursor-pointer"
+                                  title="Abrir Laboratório de Ganchos (5 variações)"
+                                >
+                                  ✨ Lapidar
+                                </button>
+                              </div>
                             </div>
                           )}
 
@@ -2486,8 +2515,20 @@ export default function GestaoPautasPage() {
               />
             </div>
 
+            {slotOutlierMeta && (
+              <div className="px-3 py-2 rounded-lg bg-[#E2B042]/10 border border-[#E2B042]/35 text-[11px] text-[#E2B042] flex items-center justify-between gap-2">
+                <span>📡 Origem: Radar de Outliers ({slotOutlierMeta.multiple.toFixed(1)}x)</span>
+                <a href={slotOutlierMeta.url} target="_blank" rel="noreferrer" className="underline font-bold">
+                  Ver referência
+                </a>
+              </div>
+            )}
+
             <div>
-              <label className="block text-[11px] text-gray-400 mb-1">Gancho Inicial (opcional)</label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-[11px] text-gray-400">Gancho Inicial (opcional)</label>
+                <HookScoreBadge hook={slotGancho} compact />
+              </div>
               <input
                 type="text"
                 value={slotGancho}
@@ -2496,7 +2537,21 @@ export default function GestaoPautasPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-gray-400 mb-1">Semana</label>
+                <select
+                  value={slotModal.semana}
+                  onChange={(e) => setSlotModal({ ...slotModal, semana: Number(e.target.value) })}
+                  className="w-full bg-[#111622] border border-gray-700 text-white text-xs rounded-lg px-3 py-2"
+                >
+                  {[1, 2, 3, 4].map((w) => (
+                    <option key={w} value={w}>
+                      Semana {w}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block text-[11px] text-gray-400 mb-1">Status Inicial</label>
                 <select
@@ -2525,7 +2580,10 @@ export default function GestaoPautasPage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setSlotModal(null)}
+                onClick={() => {
+                  setSlotModal(null);
+                  setSlotOutlierMeta(null);
+                }}
                 className="px-4 py-2 rounded-lg text-xs text-gray-300 bg-[#111622] border border-gray-700 cursor-pointer"
               >
                 Cancelar
@@ -2615,7 +2673,19 @@ export default function GestaoPautasPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] text-gray-400 mb-1">Gancho Inicial</label>
+              <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                <label className="block text-[11px] text-gray-400">Gancho Inicial</label>
+                <div className="flex items-center gap-2">
+                  <HookScoreBadge hook={editingPauta.gancho_inicial} />
+                  <button
+                    type="button"
+                    onClick={() => setHookLabPauta(editingPauta)}
+                    className="px-2 py-0.5 rounded bg-[#E2B042]/15 text-[#E2B042] border border-[#E2B042]/35 hover:bg-[#E2B042]/25 text-[10px] font-bold cursor-pointer"
+                  >
+                    🎯 Lapidar Gancho (5 variações)
+                  </button>
+                </div>
+              </div>
               <textarea
                 rows={2}
                 value={editingPauta.gancho_inicial || ""}
@@ -2656,6 +2726,55 @@ export default function GestaoPautasPage() {
             </div>
           </form>
         </div>
+      )}
+      {/* ========================================================= */}
+      {/* GAVETA: RADAR DE OUTLIERS (CANAIS DE REFERÊNCIA)          */}
+      {/* ========================================================= */}
+      {outlierRadarOpen && activeCreator && (
+        <OutlierRadarDrawer
+          condominoId={activeCreator.id}
+          creatorName={activeCreator.nome_comercial}
+          onSendDraftToSlot={(draft: OutlierDraftForSlot) => {
+            setSlotTitulo(draft.titulo);
+            setSlotSinopse(draft.sinopse);
+            setSlotGancho(draft.gancho_inicial);
+            setSlotStatus("ai_draft");
+            setSlotOutlierMeta({
+              url: draft.outlier_source_url,
+              multiple: draft.outlier_multiple,
+            });
+            setSlotModal({ formato: draft.formato, semana: 1 });
+            showToast("📡 Outlier carregado no rascunho! Escolha a semana e confirme para validar anti-duplicidade.");
+          }}
+          onClose={() => setOutlierRadarOpen(false)}
+        />
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL: LABORATÓRIO DE GANCHOS (21 FÓRMULAS)               */}
+      {/* ========================================================= */}
+      {hookLabPauta && (
+        <HookLabModal
+          pautaId={hookLabPauta.id}
+          pautaTitle={hookLabPauta.titulo}
+          currentHook={hookLabPauta.gancho_inicial || ""}
+          apiUrl={`/api/admin/pautas-v2/${hookLabPauta.id}/hook-variants`}
+          onApplyHook={async (newHook) => {
+            const res = await fetch(`/api/admin/pautas-v2/${hookLabPauta.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ gancho_inicial: newHook }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "Falha ao atualizar gancho.");
+            if (editingPauta && editingPauta.id === hookLabPauta.id) {
+              setEditingPauta({ ...editingPauta, gancho_inicial: newHook });
+            }
+            showToast("🎯 Gancho atualizado com sucesso!");
+            await loadCycles();
+          }}
+          onClose={() => setHookLabPauta(null)}
+        />
       )}
       </div>
     </div>

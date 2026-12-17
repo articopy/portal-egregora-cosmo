@@ -128,7 +128,7 @@ export async function runSkill4SeoPackaging(params: {
       ? `\n=== ROTEIRO GRAVADO (EXCERTO) ===\n${String(pauta.roteiro_markdown).slice(0, 3500)}`
       : null,
     params.transcriptText
-      ? `\n=== TRANSCRIÇÃO DESCRIPT ===\n${String(params.transcriptText).slice(0, 3500)}`
+      ? `\n=== TRANSCRIÇÃO / RELEASE ===\n${String(params.transcriptText).slice(0, 3500)}`
       : null,
     params.extraLinksText
       ? `\n=== LINKS / OFERTAS PARA INTEGRAR NA DESCRIÇÃO ===\n${String(params.extraLinksText).slice(0, 1000)}`
@@ -153,13 +153,15 @@ ${contentContext}
 === CONTRATO JSON OBRIGATÓRIO ===
 Retorne ESTRITAMENTE JSON válido com todos os campos abaixo:
 {
-  "titles": "5 opções numeradas de títulos (<70 chars, palavra-chave nos primeiros 50 chars) indicando o ângulo de cada um (SEO, Curiosidade, Busca Direta)",
-  "description": "Descrição completa otimizada para GEO (primeiros 150 chars ultra-diretos respondendo busca real, mini-artigo de 200-300 palavras, sugestão de capítulos/timestamps e seção de links)",
+  "titles": "5 opções numeradas de títulos (<70 chars, tema central visível nos primeiros 40 chars mobile e palavra-chave nos primeiros 50 chars) indicando o ângulo de cada um (SEO, Curiosidade, Busca Direta)",
+  "description": "Descrição completa otimizada para GEO (primeiros 150 chars ultra-diretos respondendo às 3 buscas reais, mini-artigo de 200-300 palavras, sugestão de capítulos/timestamps e seção de links)",
   "tags": "5 keywords cauda curta + 5 a 8 cauda longa + linha final 'LISTA PRONTA:' separada estritamente por vírgulas",
-  "thumbnail_concept": "Conceito visual completo (sujeito, expressão, iluminação dourada/roxa cósmica, composição mobile) + Prompt detalhado em inglês para Nano Banana 16:9. O texto da capa NÃO pode repetir o título!",
-  "thumbnail_overlay_text": "2 a 4 PALAVRAS EM MAIÚSCULAS DE ALTO IMPACTO PARA A CAPA",
+  "thumbnail_concept": "Conceito visual completo (apresentador/sujeito enquadrado na metade DIREITA, iluminação dourada/roxa cósmica, canto SUPERIOR ESQUERDO 100% vazio/escuro para a logo do programa, canto SUPERIOR DIREITO livre para logo Cosmo Alma TV, texto da capa posicionado exclusivamente no QUADRANTE INFERIOR ESQUERDO abaixo da logo) + Prompt detalhado em inglês para Nano Banana 16:9 respeitando essas zonas seguras e sem desenhar logos. O texto da capa NÃO pode repetir palavras do título!",
+  "thumbnail_overlay_text": "2 a 4 PALAVRAS EM MAIÚSCULAS DE ALTO IMPACTO PARA A CAPA (SEM REPETIR PALAVRAS DO TÍTULO)",
   "shopping": "3 a 4 sugestões de produtos de alta afinidade para YouTube Shopping (livros, baralhos, cursos, cristais) com justificativa curta",
-  "comment": "Texto pronto do primeiro comentário fixado com pergunta emocional para estimular engajamento"
+  "comment": "Texto pronto do primeiro comentário fixado com pergunta emocional para estimular engajamento",
+  "chapters": "Bloco pronto de capítulos YouTube começando em 00:00, com no mínimo 4 capítulos (cada um >= 10s, títulos curtos de 3 a 5 palavras)",
+  "target_queries": ["busca real 1 que o vídeo deve vencer", "busca real 2", "busca real 3"]
 }`;
 
   const res = await llmOrchestrator.generateStructuredJSON({
