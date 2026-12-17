@@ -5,6 +5,11 @@ import { useRouter, usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PortalSidebar } from "@/components/PortalSidebar";
 import { fetchCurrentUser } from "@/lib/client-auth";
+import {
+  EditoresMonthCalendar,
+  EditoresQuickMonthBar,
+  formatEditoresMonthLabel,
+} from "@/components/editores/EditoresMonthCalendar";
 
 interface Editor {
   id: string;
@@ -104,11 +109,12 @@ export default function GestaoEditoresPage() {
     setActiveTabState(tabFromSlug((pathname || "").split("/").filter(Boolean)[1]));
   }, [pathname]);
 
-  // Competência padrão (Ano-Mês atual)
+  // Competência padrão (Ano-Mês atual) + filtro por competência na Esteira
   const [mesCompetencia, setMesCompetencia] = useState<string>(() => {
     const today = new Date();
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   });
+  const [filtrarPorMes, setFiltrarPorMes] = useState<boolean>(true);
 
   // Dados principais
   const [editores, setEditores] = useState<Editor[]>([]);
@@ -854,9 +860,10 @@ export default function GestaoEditoresPage() {
     }
   };
 
-  // Demandas filtradas
+  // Demandas filtradas (incluindo competência selecionada no Calendário Mensal)
   const demandasFiltradas = useMemo(() => {
     return demandas.filter((d) => {
+      if (filtrarPorMes && d.mes_competencia !== mesCompetencia) return false;
       if (filtroEditorId && d.editor_id !== filtroEditorId) return false;
       if (filtroStatus && d.status !== filtroStatus) return false;
       if (filtroBusca) {
@@ -868,7 +875,12 @@ export default function GestaoEditoresPage() {
       }
       return true;
     });
-  }, [demandas, filtroEditorId, filtroStatus, filtroBusca]);
+  }, [demandas, filtrarPorMes, mesCompetencia, filtroEditorId, filtroStatus, filtroBusca]);
+
+  const handleSelectCompetencia = (comp: string) => {
+    setMesCompetencia(comp);
+    setFiltrarPorMes(true);
+  };
 
   // Status badges helper
   const renderStatusBadge = (status: Demanda["status"]) => {
@@ -984,7 +996,7 @@ export default function GestaoEditoresPage() {
                 activeTab === "demandas" ? "bg-black/15 text-slate-950" : "bg-surface-low text-on-surface-variant"
               }`}
             >
-              {demandas.length}
+              {filtrarPorMes ? demandasFiltradas.length : demandas.length}
             </span>
           </button>
 
@@ -1042,25 +1054,54 @@ export default function GestaoEditoresPage() {
           </button>
         </nav>
 
-        {/* Competência Rápida */}
-        <div className="flex items-center gap-2 py-2 shrink-0">
-          <span className="text-[11px] text-on-surface-variant font-mono hidden md:inline">Competência:</span>
-          <input
-            type="month"
-            value={mesCompetencia}
-            onChange={(e) => setMesCompetencia(e.target.value)}
-            className="bg-surface-low border border-outline-variant text-xs font-mono font-semibold text-on-surface px-3 py-1.5 rounded-lg focus:outline-none focus:border-[#E2B042]"
-          />
-        </div>
+        {/* Competência Rápida (mesmo layout da Gestão de Pautas) */}
+        <EditoresQuickMonthBar
+          mesCompetencia={mesCompetencia}
+          onSelectMonth={handleSelectCompetencia}
+        />
       </div>
 
       {/* Conteúdo Principal */}
       <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-6">
+        {(activeTab === "demandas" || activeTab === "financeiro") && (
+          <EditoresMonthCalendar
+            demandas={demandas}
+            mesCompetencia={mesCompetencia}
+            filtrarPorMes={activeTab === "financeiro" ? true : filtrarPorMes}
+            showAllMonthsToggle={activeTab === "demandas"}
+            onSelectMonth={handleSelectCompetencia}
+            onToggleAllMonths={() => setFiltrarPorMes((prev) => !prev)}
+          />
+        )}
+
         {/* ============================================================ */}
         {/* ABA 1: ESTEIRA DE DEMANDAS */}
         {/* ============================================================ */}
         {activeTab === "demandas" && (
           <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+              <span>
+                Exibindo{" "}
+                <strong className="text-on-surface">{demandasFiltradas.length}</strong>{" "}
+                {demandasFiltradas.length === 1 ? "demanda" : "demandas"}{" "}
+                {filtrarPorMes ? (
+                  <>
+                    em <strong className="text-amber-800 dark:text-[#E2B042]">{formatEditoresMonthLabel(mesCompetencia, true)}</strong>
+                  </>
+                ) : (
+                  <>em <strong className="text-on-surface">todos os meses</strong></>
+                )}
+              </span>
+              {filtrarPorMes && demandasFiltradas.length === 0 && demandas.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFiltrarPorMes(false)}
+                  className="text-xs font-bold text-amber-800 dark:text-[#E2B042] hover:underline cursor-pointer"
+                >
+                  Ver todas as {demandas.length} demandas de outros meses →
+                </button>
+              )}
+            </div>
             {/* Barra de Filtros e Busca */}
             <div className="bg-[#1A1D29] p-4 rounded-xl border border-[#2D3142] flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
