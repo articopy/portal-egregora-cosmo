@@ -103,13 +103,14 @@ Design System minimalista corporativo (*light-mode* como padrão via `ThemeConte
 | `/creator` (`[[...tab]]`) | `creator` / `admin` | Painel do criador: status, PIX, assiduidade, **Evolução Cósmica + Mentor Academia Cosmo (Skill 6)**, extrato e **Estúdio de Pautas V2** (`EstudioPautasV2.tsx` — Kanban espelhado + Skill 3). |
 | `/gestao-pautas` | `admin` / `producao` | Gestão de Pautas V2 (Calendário Mensal 4×4, Kanban 4 colunas, Envio E-mail/WhatsApp), **Central de IA e Briefing Executivo dos Sócios (Skill 5 + YouTube OAuth 2.0)** e Telemetria IA (`agent_runs`). |
 | `/treinamentos` | Autenticado | Academia Cosmo (LMS): módulos, aulas, anexos protegidos, progresso e comentários. |
+| `/gestao/insights` & `/gestao/insights/[id]` | `admin` / `producao` | **Insights do Canal (Gestão):** painel macro comparativo por playlist (semáforo + deltas `▲/▼`), Fila de Ações da Produção (Embalagem, Shorts, Gancho, Conversão), Visão Espelho do Criador (componentes compartilhados) e Log de Intervenções Antes × Atual. |
 | `/gestao-editores/[[...tab]]` | `admin` / `producao` | Cadastro de editores, Kanban de demandas de edição e fechamento financeiro de editores. |
 | `/gestao-loja/[[...tab]]` | `admin` | Projeção financeira 12m e premissas da loja POD (WooCommerce + Dimona). |
 | `/otimizador-youtube` | `admin` | Otimizador SEO/GEO com **Importação Pautas V2 (Skill 4)**, Gemini, `cerebro_seo_geo.md`, Descript e Nano Banana Thumbnails 16:9. |
 
 ---
 
-## 4. Engenharia de Dados — Schema MySQL 8 (28 Tabelas)
+## 4. Engenharia de Dados — Schema MySQL 8 (31 Tabelas)
 
 Definido em [`database/mysql_schema.sql`](./database/mysql_schema.sql) (`InnoDB`, `utf8mb4_unicode_ci`):
 
@@ -123,7 +124,7 @@ Definido em [`database/mysql_schema.sql`](./database/mysql_schema.sql) (`InnoDB`
 | **Pós-Produção (Editores)** | `editores`, `demandas_edicao`, `fechamentos_editores` | Editores parceiros, Kanban de vídeos vinculados ao Drive e fechamento mensal ligado a `transacoes_financeiras`. |
 | **IA Editorial (v1 Legado)** | `pautas_sugeridas`, `roteiros_criador` | Pitches semanais sugeridos na v1 e roteiros históricos preservados para leitura. |
 | **Orquestração de Agentes IA (v2)** | `youtube_videos_catalog`, `editorial_cycles`, `pautas_v2`, `agent_runs` | Catálogo YouTube com embeddings de anti-duplicidade, ciclos mensais 4+12, pautas/roteiros v2 integrados à edição e telemetria completa de tokens/custos. |
-| **YouTube Analytics OAuth & Diretoria** | `youtube_oauth_tokens`, `youtube_video_analytics`, `executive_briefings` | Tokens OAuth 2.0 cifrados (AES-256-GCM), métricas privadas de Watch Time/Retenção 30s/Retenção Média e histórico de briefings executivos da Skill 5. |
+| **YouTube Analytics OAuth, Insights & Diretoria** | `youtube_oauth_tokens`, `youtube_video_analytics`, `youtube_playlist_period_snapshots`, `gestao_intervencoes_log`, `executive_briefings` | Tokens OAuth 2.0 cifrados (AES-256-GCM), métricas privadas de Watch Time/Retenção 30s/Retenção Média, snapshots comparativos de janela (`current`/`previous`), log de intervenções da gestão com baseline e briefings executivos da Skill 5. |
 | **Auditoria** | `system_logs` | Registro cronológico de eventos (`SISTEMA`, `ASAAS`, `YOUTUBE`, `CONTRATO`, etc.). |
 
 ---

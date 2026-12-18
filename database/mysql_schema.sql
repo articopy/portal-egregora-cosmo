@@ -566,4 +566,46 @@ CREATE TABLE IF NOT EXISTS `youtube_outlier_cache` (
   KEY `idx_outlier_cache_fetched` (`fetched_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- -----------------------------------------------------------------------------
+-- 16. Insights do Canal (Ambiente da Gestão) — Snapshots Comparativos & Log
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `youtube_playlist_period_snapshots` (
+  `id` CHAR(36) NOT NULL,
+  `condomino_id` CHAR(36) NOT NULL,
+  `period_days` INT NOT NULL DEFAULT 90,
+  `window_type` ENUM('current', 'previous') NOT NULL,
+  `source` VARCHAR(32) NOT NULL DEFAULT 'oauth',
+  `views` BIGINT NOT NULL DEFAULT 0,
+  `estimated_minutes_watched` DOUBLE NOT NULL DEFAULT 0,
+  `average_view_percentage` DOUBLE DEFAULT NULL,
+  `retention_30s_pct` DOUBLE DEFAULT NULL,
+  `subscribers_gained` INT NOT NULL DEFAULT 0,
+  `videos_count` INT NOT NULL DEFAULT 0,
+  `synced_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_yt_pl_snapshot` (`condomino_id`, `period_days`, `window_type`),
+  KEY `idx_yt_pl_snapshot_synced` (`synced_at`),
+  CONSTRAINT `fk_yt_pl_snapshot_condomino` FOREIGN KEY (`condomino_id`) REFERENCES `condominos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `gestao_intervencoes_log` (
+  `id` CHAR(36) NOT NULL,
+  `condomino_id` CHAR(36) NOT NULL,
+  `playlist_id` VARCHAR(128) DEFAULT NULL,
+  `video_id` VARCHAR(64) DEFAULT NULL,
+  `video_title` VARCHAR(500) DEFAULT NULL,
+  `categoria` VARCHAR(32) NOT NULL,
+  `descricao` TEXT NOT NULL,
+  `metrica_baseline` JSON DEFAULT NULL,
+  `autor_id` CHAR(36) NOT NULL,
+  `autor_nome` VARCHAR(255) DEFAULT NULL,
+  `autor_email` VARCHAR(255) DEFAULT NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_gestao_interv_condomino` (`condomino_id`, `created_at`),
+  KEY `idx_gestao_interv_playlist` (`playlist_id`, `created_at`),
+  KEY `idx_gestao_interv_video` (`video_id`),
+  CONSTRAINT `fk_gestao_interv_condomino` FOREIGN KEY (`condomino_id`) REFERENCES `condominos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

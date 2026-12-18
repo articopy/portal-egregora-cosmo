@@ -1,7 +1,14 @@
 import mysql, { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import crypto from "crypto";
+import dns from "dns";
 import fs from "fs";
 import path from "path";
+
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // ignora em runtimes sem suporte
+}
 
 declare global {
   var __egregoraMysqlPool: Pool | undefined;

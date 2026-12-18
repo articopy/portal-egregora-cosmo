@@ -21,8 +21,8 @@ O **Portal Egrégora** é o sistema operacional completo do condomínio audiovis
 | Dimensão | Estado Atual |
 | :--- | :--- |
 | **Stack Principal** | Next.js `16.5.0` (App Router, Webpack, `src/proxy.ts`), React 19, TypeScript, Tailwind CSS 4 |
-| **Banco de Dados** | MySQL 8 na Hostinger (`mysql2/promise`), **29 tabelas** (`database/mysql_schema.sql`) |
-| **APIs Backend** | **83 Route Handlers** (`src/app/api/**/route.ts`) |
+| **Banco de Dados** | MySQL 8 na Hostinger (`mysql2/promise`), **31 tabelas** (`database/mysql_schema.sql`) |
+| **APIs Backend** | **89 Route Handlers** (`src/app/api/**/route.ts`) |
 | **Agentes & Ferramentas IA** | **6 Skills ativas** + **8 DNAs de criadores** (`editorial-vault/`) + **Núcleo Determinístico YouTube PT-BR** (`src/lib/youtube-tools/`) |
 | **Hospedagem & Deploy** | Hostinger Node.js 22 (Phusion Passenger), empacotado via `npm run pack:source` |
 | **Design System** | Stitch Light-First (`#F8F9FC` / `#FFFFFF` / Azul Safira `#0035B9`) + CTAs Ouro Cosmo (`#E2B042`) + Modo Escuro (`#11131B`) |
@@ -52,7 +52,8 @@ Todas as telas administrativas compartilham a mesma barra lateral responsiva (`s
  ├─ Gerenciador de Convites   (/convites)
  ├─ Onboarding Público        (/onboarding)
  ├─ Controle Financeiro       (/financeiro)  [badge de pendências Asaas]
- └─ Academia Cosmo            (/treinamentos)
+ ├─ Academia Cosmo            (/treinamentos)
+ └─ Insights do Canal         (/gestao/insights)
 
 ② LINHA DE PRODUÇÃO
  ├─ Gestão de Pautas          (/gestao-pautas)
@@ -110,6 +111,14 @@ Organizado com *progressive disclosure* em duas abas:
 - Catálogo estilo streaming com banner de destaque, barra de progresso individual e módulos obrigatórios/recomendados.
 - Player integrado **YouTube / Vimeo** com auto-detecção de duração/metadados (`/api/treinamentos/video-info`), capas do Google Drive liberadas via CSP, materiais anexos protegidos fora da pasta `public/` (`/api/treinamentos/arquivos/[filename]`), controle de conclusão por criador e fórum de dúvidas com respostas da gestão e disparo de notificações por e-mail.
 - Visão administrativa de gestão de módulos/aulas, auditoria de progresso por criador e lembretes individuais ou por módulo.
+
+#### 1.5 Insights do Canal — Ambiente da Gestão (`/gestao/insights` & `/gestao/insights/[id]`)
+- **Painel Macro da Grade (`/gestao/insights`):** leitura 100% em cache MySQL (zero chamadas ao YouTube ao abrir), seletor de janela (`30d` / `90d` / `180d`), botão `Sincronizar` otimizado (sem gasto de embeddings) e **3 cards KPI clicáveis como filtro** (*Saúde da Grade*, *Alerta de Roteiro* e *Fila da Produção*).
+- **Aba `Visão por Playlist`:** tabela comparativa com semáforo automático (`OK` / `Atenção` / `Crítico`), pontuação do Checklist Cósmico (`X / 5`), Retenção Média, Watch Time e Views com deltas `▲/▼` contra o período anterior (`youtube_playlist_period_snapshots`).
+- **Aba `Fila de Ações da Produção`:** motor determinístico (custo zero de IA) que compara cada vídeo à média da própria playlist e classifica alertas com guia explicativo clicável: **`Embalagem`** (retenção alta + views baixas → Teste A/B capa/título), **`Potencial Shorts`** (longos no Top 25% de retenção), **`Gancho / Roteiro`** (queda nos 30s iniciais ou ritmo) e **`Conversão`** (views altas + baixa taxa de novos inscritos), com atalhos diretos para `/otimizador-youtube`, `/gestao-pautas` e `/gestao-editores`.
+- **Drill-Down do Programa (`/gestao/insights/[id]`):**
+  - **Aba `Visão Espelho do Criador`:** reutiliza sem duplicação os 3 componentes extraídos de `/creator/cosmica` (`PlaylistPerformanceCard`, `CosmicChecklistCard`, `CosmicGuidelinesCard`) em modo leitura + botão sob demanda para atualizar diretrizes com IA.
+  - **Aba `Ações da Gestão & Log`:** diretrizes operacionais filtradas para a playlist + formulário rápido e linha do tempo de intervenções (`gestao_intervencoes_log`) com captura automática de `metrica_baseline` e comparativo **Antes × Atual**.
 
 ---
 
@@ -207,7 +216,7 @@ Organizado com *progressive disclosure* em duas abas:
 
 ---
 
-## 7. Banco de Dados MySQL 8 (29 Tabelas) e Segurança
+## 7. Banco de Dados MySQL 8 (31 Tabelas) e Segurança
 
 Definido em `database/mysql_schema.sql` (`InnoDB`, `utf8mb4_unicode_ci`):
 
@@ -219,7 +228,7 @@ Definido em `database/mysql_schema.sql` (`InnoDB`, `utf8mb4_unicode_ci`):
 - **Pós-Produção / Editores (3):** `editores`, `demandas_edicao`, `fechamentos_editores`
 - **IA Editorial Legado v1 (2):** `pautas_sugeridas`, `roteiros_criador`
 - **Orquestração de Agentes IA v2 & Outliers (5):** `youtube_videos_catalog`, `editorial_cycles`, `pautas_v2`, `agent_runs`, `youtube_outlier_cache`
-- **YouTube OAuth & Diretoria (3):** `youtube_oauth_tokens`, `youtube_video_analytics`, `executive_briefings`
+- **YouTube OAuth, Insights Gestão & Diretoria (5):** `youtube_oauth_tokens`, `youtube_video_analytics`, `youtube_playlist_period_snapshots`, `gestao_intervencoes_log`, `executive_briefings`
 - **Auditoria (1):** `system_logs`
 
 ### Controles de Segurança Ativos

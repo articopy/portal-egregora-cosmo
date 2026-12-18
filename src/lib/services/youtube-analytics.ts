@@ -295,7 +295,38 @@ export async function syncYoutubeAnalyticsMetrics(params?: {
   const nowSql = toMysqlDatetime(new Date());
   let syncedVideos = 0;
 
-  // Lotes de até 50 vídeos por query no YouTube Analytics API
+  // Acumuladores por condômino para gravar snapshots da janela atual e da janela anterior
+  type PlaylistWindowAgg = {
+    views: number;
+    minutesWatched: number;
+    weightedPctNum: number;
+    weightedPctDen: number;
+    simplePctSum: number;
+    simplePctCount: number;
+    subsGained: number;
+    videosCount: number;
+    ret30Sum: number;
+    ret30Count: number;
+  };
+  const makeEmptyAgg = (): PlaylistWindowAgg => ({
+    views: 0,
+    minutesWatched: 0,
+    weightedPctNum: 0,
+    weightedPctDen: 0,
+    simplePctSum: 0,
+    simplePctCount: 0,
+    subsGained: 0,
+    videosCount: 0,
+    ret30Sum: 0,
+    ret30Count: 0,
+  });
+  const currentAggByCreator = new Map<string, PlaylistWindowAgg>();
+  const prevAggByCreator = new Map<string, PlaylistWindowAgg>();
+
+  const prevEndDate = new Date(startDate.getTime() - 86400_000);
+  const prevStartDate = new Date(prevEndDate.getTime() - periodDays * 86400_000);
+
+  // Lotes de até 50 vídeos por query no YouTube Analytics API (janela atual + janela anterior)
   for (let i = 0; i < ids.length; i += 50) {
     const batch = ids.slice(i, i + 50);
     const url = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
@@ -323,9 +354,29 @@ export async function syncYoutubeAnalyticsMetrics(params?: {
 
     const rows: any[][] = Array.isArray(data.rows) ? data.rows : [];
     for (const row of rows) {
-      const [vid, , minutesWatched, avgDur, avgPct, subsGained] = row;
+      const [vid, viewsVal, minutesWatched, avgDur, avgPct, subsGained] = row;
       const meta = videoMap.get(String(vid));
       if (!meta) continue;
+
+      const viewsNum = Number(viewsVal || 0);
+      const minNum = Number(minutesWatched || 0);
+      const avgPctNum = Number(avgPct || 0);
+      const subsNum = Number(subsGained || 0);
+
+      const agg = currentAggByCreator.get(meta.condomino_id) || makeEmptyAgg();
+      agg.views += viewsNum;
+      agg.minutesWatched += minNum;
+      if (avgPctNum > 0) {
+        if (viewsNum > 0) {
+          agg.weightedPctNum += avgPctNum * viewsNum;
+          agg.weightedPctDen += viewsNum;
+        }
+        agg.simplePctSum += avgPctNum;
+        agg.simplePctCount += 1;
+      }
+      agg.subsGained += subsNum;
+      agg.videosCount += 1;
+      currentAggByCreator.set(meta.condomino_id, agg);
 
       await execute(
         `INSERT INTO youtube_video_analytics
@@ -344,15 +395,60 @@ export async function syncYoutubeAnalyticsMetrics(params?: {
           newId(),
           String(vid),
           meta.condomino_id,
-          Number(minutesWatched || 0),
+          minNum,
           Number(avgDur || 0),
-          Number(avgPct || 0),
-          Number(subsGained || 0),
+          avgPctNum,
+          subsNum,
           periodDays,
           nowSql,
         ]
       );
       syncedVideos++;
+    }
+
+    // Janela anterior equivalente (ex: 90d anteriores) para deltas comparativos no Painel de Insights
+    try {
+      const prevUrl = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
+      prevUrl.searchParams.set("ids", "channel==MINE");
+      prevUrl.searchParams.set("startDate", fmtDate(prevStartDate));
+      prevUrl.searchParams.set("endDate", fmtDate(prevEndDate));
+      prevUrl.searchParams.set(
+        "metrics",
+        "views,estimatedMinutesWatched,averageViewPercentage,subscribersGained"
+      );
+      prevUrl.searchParams.set("dimensions", "video");
+      prevUrl.searchParams.set("filters", `video==${batch.join(",")}`);
+
+      const prevRes = await fetch(prevUrl.toString(), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (prevRes.ok) {
+        const prevData = await prevRes.json().catch(() => ({}));
+        const prevRows: any[][] = Array.isArray(prevData.rows) ? prevData.rows : [];
+        for (const prow of prevRows) {
+          const [vid, pViews, pMin, pAvgPct, pSubs] = prow;
+          const meta = videoMap.get(String(vid));
+          if (!meta) continue;
+          const viewsNum = Number(pViews || 0);
+          const avgPctNum = Number(pAvgPct || 0);
+          const agg = prevAggByCreator.get(meta.condomino_id) || makeEmptyAgg();
+          agg.views += viewsNum;
+          agg.minutesWatched += Number(pMin || 0);
+          if (avgPctNum > 0) {
+            if (viewsNum > 0) {
+              agg.weightedPctNum += avgPctNum * viewsNum;
+              agg.weightedPctDen += viewsNum;
+            }
+            agg.simplePctSum += avgPctNum;
+            agg.simplePctCount += 1;
+          }
+          agg.subsGained += Number(pSubs || 0);
+          agg.videosCount += 1;
+          prevAggByCreator.set(meta.condomino_id, agg);
+        }
+      }
+    } catch {
+      // non-fatal: caso janela anterior falhe, seguimos com a janela atual
     }
   }
 
@@ -392,9 +488,65 @@ export async function syncYoutubeAnalyticsMetrics(params?: {
         `UPDATE youtube_video_analytics SET retention_30s_pct = ? WHERE youtube_video_id = ?`,
         [retention30sPct, vid.youtube_video_id]
       );
+
+      const agg = currentAggByCreator.get(vid.condomino_id);
+      if (agg) {
+        agg.ret30Sum += retention30sPct;
+        agg.ret30Count += 1;
+      }
     } catch {
       // ignora silenciosamente vídeos sem curva orgânica suficiente
     }
+  }
+
+  // Persiste snapshots agregados (current e previous) por playlist para leitura instantânea no Painel de Insights
+  const touchedCreators = new Set<string>([
+    ...currentAggByCreator.keys(),
+    ...prevAggByCreator.keys(),
+  ]);
+  for (const creatorId of touchedCreators) {
+    const upsertSnap = async (windowType: "current" | "previous", agg?: PlaylistWindowAgg) => {
+      if (!agg) return;
+      const avgPct =
+        agg.weightedPctDen > 0
+          ? Number((agg.weightedPctNum / agg.weightedPctDen).toFixed(1))
+          : agg.simplePctCount > 0
+          ? Number((agg.simplePctSum / agg.simplePctCount).toFixed(1))
+          : null;
+      const ret30 = agg.ret30Count > 0 ? Number((agg.ret30Sum / agg.ret30Count).toFixed(1)) : null;
+
+      await execute(
+        `INSERT INTO youtube_playlist_period_snapshots
+         (id, condomino_id, period_days, window_type, source, views, estimated_minutes_watched,
+          average_view_percentage, retention_30s_pct, subscribers_gained, videos_count, synced_at)
+         VALUES (?, ?, ?, ?, 'oauth', ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           source = 'oauth',
+           views = VALUES(views),
+           estimated_minutes_watched = VALUES(estimated_minutes_watched),
+           average_view_percentage = VALUES(average_view_percentage),
+           retention_30s_pct = VALUES(retention_30s_pct),
+           subscribers_gained = VALUES(subscribers_gained),
+           videos_count = VALUES(videos_count),
+           synced_at = VALUES(synced_at)`,
+        [
+          newId(),
+          creatorId,
+          periodDays,
+          windowType,
+          Math.round(agg.views),
+          Number(agg.minutesWatched.toFixed(2)),
+          avgPct,
+          ret30,
+          Math.round(agg.subsGained),
+          agg.videosCount,
+          nowSql,
+        ]
+      );
+    };
+
+    await upsertSnap("current", currentAggByCreator.get(creatorId));
+    await upsertSnap("previous", prevAggByCreator.get(creatorId));
   }
 
   return { syncedVideos, periodDays };
@@ -409,13 +561,14 @@ export interface CosmicChecklistItem {
   action: string;
 }
 
-/**
- * Motor Heurístico de Evolução Cósmica (performance-criador-code-1782188237718.md):
- * Cruza métricas privadas (OAuth YouTube Analytics) quando disponíveis e dados do catálogo.
- */
-export async function computeCosmicEvolutionChecklist(condominoId: string): Promise<{
+export interface CosmicChecklistResult {
   healthStatus: "Excelente" | "Ajuste Necessário" | "Atenção Crítica";
   hasOAuthMetrics: boolean;
+  score: {
+    passed: number;
+    total: number;
+    pct: number;
+  };
   summary: {
     totalWatchHours: number;
     avgRetentionPct: number | null;
@@ -425,38 +578,69 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
     analyzedVideos: number;
   };
   checklist: CosmicChecklistItem[];
-}> {
-  const rows = await query<any>(
-    `SELECT a.*, y.title, y.views, y.likes, y.comments, y.is_short
-     FROM youtube_video_analytics a
-     LEFT JOIN youtube_videos_catalog y
-       ON y.youtube_video_id = a.youtube_video_id AND y.condomino_id = a.condomino_id
-     WHERE a.condomino_id = ?`,
-    [condominoId]
-  );
+}
 
+export interface AnalyticsVideoRowInput {
+  youtube_video_id?: string;
+  estimated_minutes_watched?: number | null;
+  average_view_percentage?: number | null;
+  retention_30s_pct?: number | null;
+  impression_ctr_pct?: number | null;
+  subscribers_gained?: number | null;
+  views?: number | null;
+  likes?: number | null;
+  comments?: number | null;
+  is_short?: number | boolean | null;
+  published_at?: string | Date | null;
+}
+
+export interface CatalogVideoRowInput {
+  youtube_video_id?: string;
+  title?: string | null;
+  views?: number | null;
+  likes?: number | null;
+  comments?: number | null;
+  is_short?: number | boolean | null;
+  published_at?: string | Date | null;
+}
+
+/**
+ * Motor puro (sem queries) do Checklist de Evolução Cósmica.
+ * Compartilhado entre a Área do Criador e o Painel de Insights da Gestão.
+ */
+export function evaluateCosmicChecklistFromRows(params: {
+  analyticsRows: AnalyticsVideoRowInput[];
+  catalogRows: CatalogVideoRowInput[];
+  periodDays?: number;
+}): CosmicChecklistResult {
+  const periodDays = params.periodDays || 90;
+  const rows = params.analyticsRows || [];
+  const cat = params.catalogRows || [];
   const checklist: CosmicChecklistItem[] = [];
 
-  if (rows.length === 0) {
-    // Fallback inteligente usando métricas públicas já coletadas em youtube_videos_catalog
-    const cat = await query<any>(
-      `SELECT title, views, likes, comments, is_short FROM youtube_videos_catalog
-       WHERE condomino_id = ? ORDER BY published_at DESC LIMIT 20`,
-      [condominoId]
-    );
+  const cutoffMs = Date.now() - periodDays * 86400_000;
+  const recentCatalog = cat.filter((r) => {
+    if (!r.published_at) return false;
+    const t = new Date(r.published_at).getTime();
+    return Number.isFinite(t) && t >= cutoffMs;
+  });
 
+  if (rows.length === 0) {
     const totalViews = cat.reduce((acc, r) => acc + Number(r.views || 0), 0);
     const totalLikes = cat.reduce((acc, r) => acc + Number(r.likes || 0), 0);
     const totalComments = cat.reduce((acc, r) => acc + Number(r.comments || 0), 0);
     const likeRate = totalViews > 0 ? (totalLikes / totalViews) * 100 : 0;
+    const minPubsTarget = Math.max(2, Math.round((periodDays / 30) * 2));
 
     checklist.push({
       id: "oauth-pending",
       metric: "YouTube Analytics Privado (Retenção 30s & Watch Time)",
       valueLabel: "Aguardando OAuth do Canal",
       severity: "warning",
-      diagnosis: "As métricas privadas de retenção aos 30s e Watch Time serão liberadas assim que a gestão conectar o YouTube Analytics OAuth 2.0.",
-      action: "Enquanto isso, mantenha o Gancho Magnético nos primeiros 30 segundos (Framework 3A) sem vinhetas longas.",
+      diagnosis:
+        "As métricas privadas de retenção aos 30s e Watch Time serão liberadas assim que a gestão conectar o YouTube Analytics OAuth 2.0.",
+      action:
+        "Enquanto isso, mantenha o Gancho Magnético nos primeiros 30 segundos (Framework 3A) sem vinhetas longas.",
     });
 
     if (cat.length > 0) {
@@ -474,11 +658,35 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
             ? "Continue incentivando comentários reflexivos no Bloco 4 do roteiro para fortalecer o algoritmo."
             : "Faça uma pergunta aberta e pessoal logo na metade do vídeo e reforce no fechamento.",
       });
+
+      checklist.push({
+        id: "cadencia-periodo",
+        metric: `Consistência de Publicação (${periodDays} dias)`,
+        valueLabel: `${recentCatalog.length} vídeo(s) publicados`,
+        severity:
+          recentCatalog.length >= minPubsTarget
+            ? "ok"
+            : recentCatalog.length >= Math.ceil(minPubsTarget / 2)
+            ? "warning"
+            : "critical",
+        diagnosis:
+          recentCatalog.length >= minPubsTarget
+            ? `Cadência consistente com ${recentCatalog.length} publicações nos últimos ${periodDays} dias.`
+            : `Volume abaixo do ritmo ideal (${recentCatalog.length} vídeo(s) nos últimos ${periodDays} dias).`,
+        action:
+          "Mantenha a grade mensal de 4 vídeos longos + 12 Shorts para sustentar o crescimento orgânico.",
+      });
     }
 
+    const passed = checklist.filter((c) => c.severity === "ok").length;
+    const total = Math.max(1, checklist.length);
+    const pct = Math.round((passed / total) * 100);
+    const hasCrit = checklist.some((c) => c.severity === "critical");
+
     return {
-      healthStatus: likeRate >= 4 ? "Excelente" : "Ajuste Necessário",
+      healthStatus: hasCrit ? "Atenção Crítica" : pct >= 80 ? "Excelente" : "Ajuste Necessário",
       hasOAuthMetrics: false,
+      score: { passed, total, pct },
       summary: {
         totalWatchHours: 0,
         avgRetentionPct: null,
@@ -494,6 +702,10 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
   const totalMinutes = rows.reduce((s, r) => s + Number(r.estimated_minutes_watched || 0), 0);
   const totalWatchHours = Number((totalMinutes / 60).toFixed(1));
   const subscribersGained = rows.reduce((s, r) => s + Number(r.subscribers_gained || 0), 0);
+  const totalViewsCat = rows.reduce((s, r) => s + Number(r.views || 0), 0);
+  const totalLikesCat = rows.reduce((s, r) => s + Number(r.likes || 0), 0);
+  const likeRate = totalViewsCat > 0 ? (totalLikesCat / totalViewsCat) * 100 : 0;
+  const subsPer1kViews = totalViewsCat > 0 ? (subscribersGained / totalViewsCat) * 1000 : 0;
 
   const avgRetentionPct = Number(
     (rows.reduce((s, r) => s + Number(r.average_view_percentage || 0), 0) / rows.length).toFixed(1)
@@ -527,8 +739,10 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
         metric: "Retenção nos Primeiros 30s (Gancho Inicial)",
         valueLabel: `${avgRetention30sPct}% (meta ≥ 60%)`,
         severity: "critical",
-        diagnosis: "Evasão elevada na abertura — o gancho inicial está perdendo audiência antes da tese central.",
-        action: "Elimine introduções genéricas e vinhetas longas; comece no segundo 01 aplicando o Gancho Magnético (Framework 3A) já preparado nos roteiros V2.",
+        diagnosis:
+          "Evasão elevada na abertura — o gancho inicial está perdendo audiência antes da tese central.",
+        action:
+          "Elimine introduções genéricas e vinhetas longas; comece no segundo 01 aplicando o Gancho Magnético (Framework 3A) já preparado nos roteiros V2.",
       });
     } else {
       checklist.push({
@@ -537,7 +751,8 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
         valueLabel: `${avgRetention30sPct}% (Excelente)`,
         severity: "ok",
         diagnosis: "Abertura magnética prendendo bem a audiência inicial.",
-        action: "Mantenha esse padrão de abertura direta e use os melhores ganchos como modelo nos próximos Shorts.",
+        action:
+          "Mantenha esse padrão de abertura direta e use os melhores ganchos como modelo nos próximos Shorts.",
       });
     }
   }
@@ -551,7 +766,8 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
       valueLabel: `${avgRetentionPct}% (meta ≥ 45%)`,
       severity: "critical",
       diagnosis: "Queda de ritmo ao longo do desenvolvimento do vídeo.",
-      action: "Solicite quebras de padrão visuais a cada 45 segundos (B-rolls, zooms suaves, mudanças de plano) e divida o Bloco 3 do roteiro em subtópicos numerados.",
+      action:
+        "Solicite quebras de padrão visuais a cada 45 segundos (B-rolls, zooms suaves, mudanças de plano) e divida o Bloco 3 do roteiro em subtópicos numerados.",
     });
   } else if (avgRetentionPct < 45) {
     warnings++;
@@ -561,7 +777,8 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
       valueLabel: `${avgRetentionPct}% (Ajuste)`,
       severity: "warning",
       diagnosis: "Retenção razoável, com espaço para ganhar mais horas de exibição (Watch Time).",
-      action: "Reforce loops abertos entre os blocos do roteiro (antecipando o ponto mais forte do final).",
+      action:
+        "Reforce loops abertos entre os blocos do roteiro (antecipando o ponto mais forte do final).",
     });
   } else {
     checklist.push({
@@ -570,11 +787,12 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
       valueLabel: `${avgRetentionPct}% (Forte)`,
       severity: "ok",
       diagnosis: "Ritmo narrativo consistente e ótima retenção de audiência.",
-      action: "Continue conectando os 12 Shorts mensais aos vídeos longos de maior retenção para multiplicar o Watch Time.",
+      action:
+        "Continue conectando os 12 Shorts mensais aos vídeos longos de maior retenção para multiplicar o Watch Time.",
     });
   }
 
-  // Regra 3: CTR (< 4%) — Nota de governança: ação foca em título/alinhamento com a Gestão (sem pedir ao criador para fazer thumbnail)
+  // Regra 3: CTR (< 4%) — apenas quando disponível via Reporting API/importação
   if (avgCtrPct !== null) {
     if (avgCtrPct < 4) {
       warnings++;
@@ -583,8 +801,10 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
         metric: "Taxa de Clique (CTR)",
         valueLabel: `${avgCtrPct}% (meta ≥ 4%)`,
         severity: "warning",
-        diagnosis: "Baixo apelo inicial de busca ou desalinhamento entre a promessa do título e o público-alvo.",
-        action: "Priorize os ângulos 'Hype / Curiosidade' e 'Busca Direta' gerados pela Skill 2 e alinhe com a Gestão a embalagem final do título.",
+        diagnosis:
+          "Baixo apelo inicial de busca ou desalinhamento entre a promessa do título e o público-alvo.",
+        action:
+          "Priorize os ângulos 'Hype / Curiosidade' e 'Busca Direta' gerados pela Skill 2 e alinhe com a Gestão a embalagem final do título.",
       });
     } else {
       checklist.push({
@@ -599,14 +819,64 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
   }
 
   // Regra 4: Contribuição para Watch Time (meta 4.000h)
+  const watchTarget = Math.max(15, Math.round((periodDays / 90) * 50));
+  if (totalWatchHours < watchTarget) warnings++;
   checklist.push({
     id: "watch-time",
-    metric: "Watch Time Consolidado (90 dias)",
+    metric: `Watch Time Consolidado (${periodDays} dias)`,
     valueLabel: `${totalWatchHours}h • +${subscribersGained} inscritos`,
-    severity: totalWatchHours >= 50 ? "ok" : "warning",
-    diagnosis: `Sua playlist contribuiu com ${totalWatchHours} horas de exibição e ${subscribersGained} novos inscritos nos últimos 90 dias.`,
-    action: "Mantenha a cadência de 4 Longos + 12 Shorts inéditos por mês para acelerar a meta coletiva das 4.000 horas.",
+    severity: totalWatchHours >= watchTarget ? "ok" : "warning",
+    diagnosis: `Sua playlist contribuiu com ${totalWatchHours} horas de exibição e ${subscribersGained} novos inscritos nos últimos ${periodDays} dias.`,
+    action:
+      "Mantenha a cadência de 4 Longos + 12 Shorts inéditos por mês para acelerar a meta coletiva das 4.000 horas.",
   });
+
+  // Regra 5: Conversão de Inscritos / Engajamento
+  const convOk = subsPer1kViews >= 5 || likeRate >= 4;
+  if (!convOk) warnings++;
+  checklist.push({
+    id: "conversion-engagement",
+    metric: "Conversão em Inscritos & Engajamento",
+    valueLabel:
+      totalViewsCat > 0
+        ? `${subsPer1kViews.toFixed(1)}/1k views • ${likeRate.toFixed(1)}% likes`
+        : `+${subscribersGained} inscritos`,
+    severity: convOk ? "ok" : "warning",
+    diagnosis: convOk
+      ? "Boa conversão de novos espectadores em inscritos e resposta positiva da comunidade."
+      : "Conversão abaixo do potencial da playlist — há oportunidade de reforçar o convite de inscrição.",
+    action: convOk
+      ? "Mantenha a chamada natural de comunidade no meio do episódio e a tela final conectada à playlist."
+      : "Inclua um CTA orgânico logo após a entrega de valor do Bloco 2 e direcione a tela final para o episódio complementar.",
+  });
+
+  // Regra 6 (Completa 5 critérios quando CTR é nulo): Consistência de Publicação
+  const minPubsTarget = Math.max(2, Math.round((periodDays / 30) * 2));
+  const pubsCount = recentCatalog.length > 0 ? recentCatalog.length : rows.length;
+  const cadenceSeverity: "ok" | "warning" | "critical" =
+    pubsCount >= minPubsTarget
+      ? "ok"
+      : pubsCount >= Math.ceil(minPubsTarget / 2)
+      ? "warning"
+      : "critical";
+  if (cadenceSeverity === "critical") criticals++;
+  else if (cadenceSeverity === "warning") warnings++;
+  checklist.push({
+    id: "cadencia-periodo",
+    metric: `Consistência de Publicação (${periodDays} dias)`,
+    valueLabel: `${pubsCount} vídeo(s) no período`,
+    severity: cadenceSeverity,
+    diagnosis:
+      cadenceSeverity === "ok"
+        ? `Ritmo de publicação saudável com ${pubsCount} vídeos ativos na janela.`
+        : `Cadência reduzida (${pubsCount} vídeos), o que desacelera a recomendação da playlist.`,
+    action:
+      "Garanta a gravação antecipada das pautas mensais para sustentar frequência regular no algoritmo.",
+  });
+
+  const passed = checklist.filter((c) => c.severity === "ok").length;
+  const total = Math.max(1, checklist.length);
+  const pct = Math.round((passed / total) * 100);
 
   const healthStatus: "Excelente" | "Ajuste Necessário" | "Atenção Crítica" =
     criticals > 0 ? "Atenção Crítica" : warnings > 0 ? "Ajuste Necessário" : "Excelente";
@@ -614,6 +884,7 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
   return {
     healthStatus,
     hasOAuthMetrics: true,
+    score: { passed, total, pct },
     summary: {
       totalWatchHours,
       avgRetentionPct,
@@ -624,4 +895,38 @@ export async function computeCosmicEvolutionChecklist(condominoId: string): Prom
     },
     checklist,
   };
+}
+
+/**
+ * Motor Heurístico de Evolução Cósmica (performance-criador-code-1782188237718.md):
+ * Cruza métricas privadas (OAuth YouTube Analytics) quando disponíveis e dados do catálogo.
+ */
+export async function computeCosmicEvolutionChecklist(
+  condominoId: string,
+  periodDays = 90
+): Promise<CosmicChecklistResult> {
+  const [rows, cat] = await Promise.all([
+    query<any>(
+      `SELECT a.*, y.title, y.views, y.likes, y.comments, y.is_short, y.published_at
+       FROM youtube_video_analytics a
+       LEFT JOIN youtube_videos_catalog y
+         ON y.youtube_video_id = a.youtube_video_id AND y.condomino_id = a.condomino_id
+       WHERE a.condomino_id = ?`,
+      [condominoId]
+    ),
+    query<any>(
+      `SELECT youtube_video_id, title, views, likes, comments, is_short, published_at
+       FROM youtube_videos_catalog
+       WHERE condomino_id = ?
+       ORDER BY published_at DESC
+       LIMIT 60`,
+      [condominoId]
+    ),
+  ]);
+
+  return evaluateCosmicChecklistFromRows({
+    analyticsRows: rows,
+    catalogRows: cat,
+    periodDays,
+  });
 }

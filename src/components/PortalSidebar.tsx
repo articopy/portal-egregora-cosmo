@@ -11,6 +11,7 @@ export type PortalNavKey =
   | "onboarding"
   | "financeiro"
   | "treinamentos"
+  | "gestao-insights"
   | "gestao-pautas"
   | "creator"
   | "gestao-editores"
@@ -53,6 +54,7 @@ const ADMIN_GROUPS: NavGroup[] = [
       { key: "onboarding", label: "Onboarding Público", icon: "person_add", href: "/onboarding" },
       { key: "financeiro", label: "Controle Financeiro", icon: "account_balance", href: "/financeiro" },
       { key: "treinamentos", label: "Academia Cosmo", icon: "school", href: "/treinamentos" },
+      { key: "gestao-insights", label: "Insights do Canal", icon: "insights", href: "/gestao/insights" },
     ],
   },
   {
