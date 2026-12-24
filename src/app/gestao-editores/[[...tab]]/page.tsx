@@ -10,6 +10,10 @@ import {
   EditoresQuickMonthBar,
   formatEditoresMonthLabel,
 } from "@/components/editores/EditoresMonthCalendar";
+import {
+  AiVideoEditModal,
+  ActiveEditJobSummary,
+} from "@/components/editores/AiVideoEditModal";
 
 interface Editor {
   id: string;
@@ -51,6 +55,11 @@ interface Demanda {
   mes_competencia: string;
   notificacao_email_enviada: boolean;
   notificacao_email_enviada_em?: string;
+  rota_edicao?: "EXTERNA" | "IA_COMPLETA" | "IA_HIBRIDA" | string;
+  active_edit_job_id?: string | null;
+  video_editado_drive_file_id?: string | null;
+  video_editado_drive_url?: string | null;
+  active_edit_job?: ActiveEditJobSummary | null;
   pauta_v2_id?: string | null;
   created_at: string;
   condomino?: {
@@ -130,6 +139,7 @@ export default function GestaoEditoresPage() {
   // Modais de Demandas
   const [isNewDemandaModalOpen, setIsNewDemandaModalOpen] = useState(false);
   const [selectedDemanda, setSelectedDemanda] = useState<Demanda | null>(null);
+  const [aiEditDemanda, setAiEditDemanda] = useState<Demanda | null>(null);
 
   // Form Nova Demanda
   const [formCondominoId, setFormCondominoId] = useState("");
@@ -249,6 +259,27 @@ export default function GestaoEditoresPage() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Abre automaticamente o modal de Edição IA quando acionado por um alerta global (?openJob=...&openDemanda=...)
+  useEffect(() => {
+    if (typeof window === "undefined" || demandas.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const openJob = params.get("openJob");
+    const openDemanda = params.get("openDemanda");
+    if (!openJob && !openDemanda) return;
+
+    const target = demandas.find(
+      (d) =>
+        (openDemanda && d.id === openDemanda) ||
+        (openJob && (d.active_edit_job_id === openJob || d.active_edit_job?.id === openJob))
+    );
+    if (target) {
+      setAiEditDemanda(target);
+      // Limpa os parâmetros da URL sem recarregar a página
+      const cleanUrl = window.location.pathname;
+      window.history.replaceState({}, "", cleanUrl);
+    }
+  }, [demandas]);
 
   // Quando trocar o condômino selecionado no formulário, sincroniza a pasta do Drive automaticamente
   const handleSelectCondomino = (canalId: string) => {
@@ -1326,6 +1357,52 @@ export default function GestaoEditoresPage() {
                           <span>📁</span>
                           <span>Abrir Drive</span>
                         </a>
+
+                        {/* Botão Edição Automatizada IA (Skill 7 — Rota Opcional + Revisão) */}
+                        {demanda.condomino_id && (
+                          <button
+                            type="button"
+                            onClick={() => setAiEditDemanda(demanda)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                              demanda.active_edit_job?.status === "AWAITING_REVIEW" ||
+                              demanda.active_edit_job?.status === "AWAITING_PLAN_APPROVAL"
+                                ? "bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm"
+                                : demanda.active_edit_job &&
+                                    ["QUEUED", "DOWNLOADING", "TRANSCRIBING", "PLANNING", "RENDERING", "UPLOADING"].includes(
+                                      demanda.active_edit_job.status
+                                    )
+                                  ? "bg-amber-500/20 text-amber-300 border border-amber-400/40"
+                                  : demanda.active_edit_job?.status === "APPROVED"
+                                    ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                                    : "bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-400/35"
+                            }`}
+                            title="Escolher rota (IA Completa / Pré-edição Híbrida / Externo), acompanhar ou revisar vídeo editado"
+                          >
+                            <span>
+                              {demanda.active_edit_job?.status === "AWAITING_REVIEW"
+                                ? "👁️"
+                                : demanda.active_edit_job?.status === "AWAITING_PLAN_APPROVAL"
+                                  ? "✋"
+                                  : demanda.active_edit_job?.status === "APPROVED"
+                                    ? "✅"
+                                    : "🤖"}
+                            </span>
+                            <span>
+                              {demanda.active_edit_job?.status === "AWAITING_REVIEW"
+                                ? "Revisar Vídeo IA"
+                                : demanda.active_edit_job?.status === "AWAITING_PLAN_APPROVAL"
+                                  ? "Aprovar Cortes IA"
+                                  : demanda.active_edit_job?.status === "APPROVED"
+                                    ? "Editado IA ✓"
+                                    : demanda.active_edit_job &&
+                                        ["QUEUED", "DOWNLOADING", "TRANSCRIBING", "PLANNING", "RENDERING", "UPLOADING"].includes(
+                                          demanda.active_edit_job.status
+                                        )
+                                      ? `IA ${demanda.active_edit_job.progress_pct}%`
+                                      : "Edição IA"}
+                            </span>
+                          </button>
+                        )}
 
                         {/* Botão Otimizador YouTube (Pré-carrega a pauta/demanda na Skill 4) */}
                         <button
@@ -2592,6 +2669,16 @@ export default function GestaoEditoresPage() {
             )}
           </div>
         </div>
+      )}
+
+      {aiEditDemanda && (
+        <AiVideoEditModal
+          demanda={aiEditDemanda}
+          onClose={() => setAiEditDemanda(null)}
+          onChanged={() => {
+            fetchData();
+          }}
+        />
       )}
       </div>
     </div>

@@ -104,6 +104,50 @@ export async function ensureMysqlSchema(): Promise<void> {
         const sql = fs.readFileSync(schemaPath, "utf8");
         await conn.query(sql);
 
+        // Migrações incrementais idempotentes para bancos já existentes em produção
+        const incrementalColumns: Array<{ table: string; column: string; ddl: string }> = [
+          {
+            table: "demandas_edicao",
+            column: "rota_edicao",
+            ddl: "ALTER TABLE `demandas_edicao` ADD COLUMN `rota_edicao` VARCHAR(32) NOT NULL DEFAULT 'EXTERNA' AFTER `notificacao_email_enviada_em`",
+          },
+          {
+            table: "demandas_edicao",
+            column: "active_edit_job_id",
+            ddl: "ALTER TABLE `demandas_edicao` ADD COLUMN `active_edit_job_id` CHAR(36) DEFAULT NULL AFTER `rota_edicao`",
+          },
+          {
+            table: "demandas_edicao",
+            column: "video_editado_drive_file_id",
+            ddl: "ALTER TABLE `demandas_edicao` ADD COLUMN `video_editado_drive_file_id` VARCHAR(128) DEFAULT NULL AFTER `active_edit_job_id`",
+          },
+          {
+            table: "demandas_edicao",
+            column: "video_editado_drive_url",
+            ddl: "ALTER TABLE `demandas_edicao` ADD COLUMN `video_editado_drive_url` TEXT DEFAULT NULL AFTER `video_editado_drive_file_id`",
+          },
+          {
+            table: "video_edit_jobs",
+            column: "source_drive_files_json",
+            ddl: "ALTER TABLE `video_edit_jobs` ADD COLUMN `source_drive_files_json` JSON DEFAULT NULL AFTER `source_drive_file_name`",
+          },
+        ];
+
+        for (const col of incrementalColumns) {
+          try {
+            const [existingCol] = await conn.execute<RowDataPacket[]>(
+              `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1`,
+              [col.table, col.column]
+            );
+            if (existingCol.length === 0) {
+              await conn.execute(col.ddl);
+            }
+          } catch (migErr) {
+            console.warn(`[MySQL] Aviso na migração incremental ${col.table}.${col.column}:`, migErr);
+          }
+        }
+
         // Executa seed inicial único (4 admins + criadores e dados importados do Supabase) se presente
         const seedPath = path.join(process.cwd(), "database", "seed_initial_data.sql");
         if (fs.existsSync(seedPath)) {

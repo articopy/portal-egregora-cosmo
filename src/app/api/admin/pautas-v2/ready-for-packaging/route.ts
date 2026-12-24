@@ -34,11 +34,16 @@ export async function GET(request: Request) {
               ec.competencia,
               d.status AS demanda_edicao_status,
               d.drive_folder_url AS demanda_drive_url,
-              d.concluido_em AS demanda_concluido_em
+              d.concluido_em AS demanda_concluido_em,
+              d.video_editado_drive_url AS video_editado_drive_url,
+              j.transcript_txt AS ai_transcript_txt,
+              j.transcript_srt AS ai_transcript_srt,
+              j.chapters_json AS ai_chapters_json
        FROM pautas_v2 p
        JOIN condominos c ON c.id = p.condomino_id
        JOIN editorial_cycles ec ON ec.id = p.cycle_id
        LEFT JOIN demandas_edicao d ON d.id = p.demanda_edicao_id
+       LEFT JOIN video_edit_jobs j ON j.id = d.active_edit_job_id
        WHERE (p.status IN ('recorded', 'approved') OR d.status IN ('BRUTOS_DISPONIVEIS', 'EM_EDICAO', 'AJUSTES_REVISAO', 'PRONTO_PUBLICACAO', 'PUBLICADO'))
          ${pautaWhereExtra}
        ORDER BY
@@ -64,11 +69,16 @@ export async function GET(request: Request) {
     const standaloneDemandas = await query<any>(
       `SELECT d.id, d.condomino_id, d.titulo, d.instrucoes, d.status AS demanda_edicao_status,
               d.drive_folder_url AS demanda_drive_url, d.concluido_em AS demanda_concluido_em,
+              d.video_editado_drive_url AS video_editado_drive_url,
               d.mes_competencia AS competencia, d.created_at AS updated_at,
-              c.nome_comercial, c.nome_completo
+              c.nome_comercial, c.nome_completo,
+              j.transcript_txt AS ai_transcript_txt,
+              j.transcript_srt AS ai_transcript_srt,
+              j.chapters_json AS ai_chapters_json
        FROM demandas_edicao d
        LEFT JOIN condominos c ON c.id = d.condomino_id
        LEFT JOIN pautas_v2 p ON p.demanda_edicao_id = d.id
+       LEFT JOIN video_edit_jobs j ON j.id = d.active_edit_job_id
        WHERE p.id IS NULL
          AND d.status IN ('BRUTOS_DISPONIVEIS', 'EM_EDICAO', 'AJUSTES_REVISAO', 'PRONTO_PUBLICACAO', 'PUBLICADO')
          ${demandaWhereExtra}
@@ -91,6 +101,10 @@ export async function GET(request: Request) {
       demanda_edicao_status: r.demanda_edicao_status || null,
       demanda_drive_url: r.demanda_drive_url || null,
       demanda_concluido_em: r.demanda_concluido_em || null,
+      video_editado_drive_url: r.video_editado_drive_url || null,
+      ai_transcript_txt: r.ai_transcript_txt || null,
+      ai_transcript_srt: r.ai_transcript_srt || null,
+      ai_chapters_json: r.ai_chapters_json || null,
       cycle_id: r.cycle_id,
       condomino_id: r.condomino_id,
       formato: r.formato,
@@ -118,6 +132,10 @@ export async function GET(request: Request) {
         demanda_edicao_status: d.demanda_edicao_status || "BRUTOS_DISPONIVEIS",
         demanda_drive_url: d.demanda_drive_url || null,
         demanda_concluido_em: d.demanda_concluido_em || null,
+        video_editado_drive_url: d.video_editado_drive_url || null,
+        ai_transcript_txt: d.ai_transcript_txt || null,
+        ai_transcript_srt: d.ai_transcript_srt || null,
+        ai_chapters_json: d.ai_chapters_json || null,
         cycle_id: null,
         condomino_id: d.condomino_id || "",
         formato: isShort ? "short_12_month" : "long_4_month",

@@ -4,6 +4,10 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { logoutCurrentUser } from "@/lib/client-auth";
+import {
+  AdminVideoJobsMonitor,
+  VideoJobsMonitorSummary,
+} from "@/components/editores/AdminVideoJobsMonitor";
 
 export type PortalNavKey =
   | "admin"
@@ -117,6 +121,12 @@ export function PortalSidebar({
 }: PortalSidebarProps) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [videoJobsSummary, setVideoJobsSummary] = useState<VideoJobsMonitorSummary>({
+    action_required: 0,
+    processing: 0,
+    failed: 0,
+    total: 0,
+  });
 
   const handleItemClick = (item: { key: PortalNavKey; href: string }) => {
     setMobileOpen(false);
@@ -279,6 +289,13 @@ export function PortalSidebar({
                             const isActive = activeKey === item.key;
                             const showNumericBadge =
                               item.key === "financeiro" && pendingFinanceCount > 0;
+                            const showVideoActionBadge =
+                              item.key === "gestao-editores" &&
+                              videoJobsSummary.action_required > 0;
+                            const showVideoRunningBadge =
+                              item.key === "gestao-editores" &&
+                              !showVideoActionBadge &&
+                              videoJobsSummary.processing > 0;
                             return (
                               <button
                                 key={item.key}
@@ -303,7 +320,23 @@ export function PortalSidebar({
                                   <span className="leading-snug">{item.label}</span>
                                 </span>
 
-                                {showNumericBadge ? (
+                                {showVideoActionBadge ? (
+                                  <span
+                                    role="status"
+                                    title="Edição IA aguardando sua revisão/aprovação"
+                                    className="inline-flex items-center justify-center min-w-[24px] h-5 px-1.5 rounded-full bg-[#E2B042] text-[#111622] text-[10px] font-extrabold tabular-nums shrink-0"
+                                  >
+                                    ✋ {videoJobsSummary.action_required}
+                                  </span>
+                                ) : showVideoRunningBadge ? (
+                                  <span
+                                    role="status"
+                                    title="Edição IA processando em segundo plano"
+                                    className="inline-flex items-center justify-center min-w-[24px] h-5 px-1.5 rounded-full bg-[#0035B9]/15 text-[#0035B9] dark:text-blue-300 text-[10px] font-bold tabular-nums shrink-0"
+                                  >
+                                    ⏳ {videoJobsSummary.processing}
+                                  </span>
+                                ) : showNumericBadge ? (
                                   <span
                                     role="status"
                                     className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] font-semibold tabular-nums shrink-0"
@@ -411,6 +444,11 @@ export function PortalSidebar({
           className="fixed inset-0 z-30 bg-black/40 md:hidden"
           onClick={() => setMobileOpen(false)}
         />
+      )}
+
+      {/* Monitor Global de Edição IA em 2º Plano (Exclusivo Admin) */}
+      {userRole === "admin" && (
+        <AdminVideoJobsMonitor onSummaryChange={setVideoJobsSummary} />
       )}
     </>
   );

@@ -5,7 +5,7 @@ const cspDirectives = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob: https://i.ytimg.com https://img.youtube.com https://yt3.ggpht.com https://*.ggpht.com https://*.googleusercontent.com https://drive.google.com https://images.unsplash.com https://vumbnail.com https://i.vimeocdn.com",
-  "frame-src 'self' https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
+  "frame-src 'self' https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://drive.google.com",
   "connect-src 'self' https://challenges.cloudflare.com https://viacep.com.br",
   "object-src 'none'",
   "base-uri 'self'",
@@ -24,6 +24,9 @@ const securityHeaders = [
 
 const nextConfig = {
   poweredByHeader: false,
+  outputFileTracingIncludes: {
+    "/api/treinamentos/arquivos/[filename]": ["./database/treinamentos-assets/**/*"],
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

@@ -169,6 +169,11 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
   const [generatingScriptId, setGeneratingScriptId] = useState<string | null>(null);
   const [savingScript, setSavingScript] = useState(false);
   const [sendingEditId, setSendingEditId] = useState<string | null>(null);
+  const [sendEditModalPauta, setSendEditModalPauta] = useState<PautaV2 | null>(null);
+  const [creatorDriveVideos, setCreatorDriveVideos] = useState<Array<{ id: string; name: string; size: number }>>([]);
+  const [loadingDriveVideos, setLoadingDriveVideos] = useState(false);
+  const [selectedDriveVideoId, setSelectedDriveVideoId] = useState<string>("");
+  const [sendEditNote, setSendEditNote] = useState<string>("");
   const [hookLabPauta, setHookLabPauta] = useState<PautaV2 | null>(null);
 
   const showToast = (msg: string) => {
@@ -318,20 +323,48 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
 
   const handleSendToEditing = async (pauta: PautaV2) => {
     if (pauta.demanda_edicao_id) return;
-    if (!window.confirm(`Confirmar que "${pauta.titulo}" já foi gravado e enviar para a Esteira de Edição + Otimizador?`)) {
-      return;
+    setSendEditModalPauta(pauta);
+    setSelectedDriveVideoId("");
+    setSendEditNote("");
+    setCreatorDriveVideos([]);
+    setLoadingDriveVideos(true);
+    try {
+      const res = await fetch(`/api/condominos/${creatorId}/drive/brutos`, {
+        credentials: "include",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const vids = Array.isArray(data.raw_videos) ? data.raw_videos : [];
+        setCreatorDriveVideos(vids);
+        if (vids.length > 0) setSelectedDriveVideoId(vids[0].id);
+      }
+    } catch {
+      // silencioso: criador pode enviar sem listar Drive
+    } finally {
+      setLoadingDriveVideos(false);
     }
+  };
+
+  const handleConfirmSendToEditing = async () => {
+    if (!sendEditModalPauta) return;
+    const pauta = sendEditModalPauta;
+    const chosen = creatorDriveVideos.find((v) => v.id === selectedDriveVideoId);
     setSendingEditId(pauta.id);
     setErrorMsg(null);
     try {
       const res = await fetch(`/api/condominos/${creatorId}/pautas-v2/${pauta.id}/enviar-edicao`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          source_drive_file_id: chosen?.id || undefined,
+          source_drive_file_name: chosen?.name || undefined,
+          instrucoes: sendEditNote.trim() || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Erro ao enviar para edição.");
       showToast(data.message || "🎬 Enviado para edição e registrado no Otimizador!");
+      setSendEditModalPauta(null);
       await fetchPautas();
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -1488,6 +1521,89 @@ export function EstudioPautasV2({ creatorId, creatorName }: EstudioPautasV2Props
           }}
           onClose={() => setHookLabPauta(null)}
         />
+      )}
+      {sendEditModalPauta && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-surface-card border border-outline-variant shadow-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-on-surface">🎬 Enviar Vídeo para Edição</h3>
+                <p className="text-xs text-on-surface-variant mt-0.5">{sendEditModalPauta.titulo}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSendEditModalPauta(null)}
+                className="text-on-surface-variant hover:text-on-surface text-lg font-bold"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-on-surface block">
+                Selecione o vídeo na sua pasta <span className="font-mono">VIDEOS</span> do Drive (opcional):
+              </label>
+              {loadingDriveVideos ? (
+                <div className="text-xs text-on-surface-variant py-2">Buscando arquivos na sua pasta VIDEOS...</div>
+              ) : creatorDriveVideos.length > 0 ? (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {creatorDriveVideos.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setSelectedDriveVideoId(v.id === selectedDriveVideoId ? "" : v.id)}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-left text-xs transition ${
+                        selectedDriveVideoId === v.id
+                          ? "border-[#E2B042] bg-[#E2B042]/15 font-bold text-on-surface"
+                          : "border-outline-variant hover:bg-surface-low text-on-surface-variant"
+                      }`}
+                    >
+                      <span className="truncate pr-2">🎥 {v.name}</span>
+                      <span className="shrink-0 font-mono text-[10px]">
+                        {v.size ? `${(v.size / (1024 * 1024)).toFixed(1)} MB` : ""}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-on-surface-variant">
+                  Se já subiu o arquivo na pasta <span className="font-mono">VIDEOS</span> do Google Drive, basta confirmar abaixo que nossa produção recebe automaticamente.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-on-surface block mb-1">
+                Observação rápida para a edição (opcional):
+              </label>
+              <textarea
+                rows={2}
+                value={sendEditNote}
+                onChange={(e) => setSendEditNote(e.target.value)}
+                placeholder="Ex: Regravei o final no minuto 4, usar a última tomada..."
+                className="w-full rounded-xl bg-surface-low border border-outline-variant text-on-surface text-xs p-2.5"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setSendEditModalPauta(null)}
+                className="px-3.5 py-2 rounded-xl border border-outline-variant text-xs font-bold text-on-surface-variant hover:bg-surface-low"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={sendingEditId === sendEditModalPauta.id}
+                onClick={handleConfirmSendToEditing}
+                className="px-4 py-2 rounded-xl bg-[#E2B042] text-[#111622] text-xs font-extrabold hover:brightness-95 disabled:opacity-50"
+              >
+                {sendingEditId === sendEditModalPauta.id ? "Enviando..." : "🎬 Confirmar e Enviar p/ Edição"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

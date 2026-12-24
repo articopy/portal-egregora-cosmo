@@ -58,6 +58,8 @@ export async function POST(
     const body = await request.json().catch(() => ({}));
     const driveUrl = String(body?.drive_folder_url || condomino.drive_folder_url || "https://drive.google.com/").trim();
     const observacoesExtra = String(body?.instrucoes || "").trim();
+    const selectedRawFileName = String(body?.source_drive_file_name || "").trim();
+    const selectedRawFileId = String(body?.source_drive_file_id || "").trim();
 
     const now = new Date();
     const nowSql = toMysqlDatetime(now);
@@ -73,6 +75,9 @@ export async function POST(
       `Origem: Estúdio de Pautas V2 (Semana ${pauta.semana} — ${mesCompetencia})`,
       isShort && pauta.referenced_youtube_video_id
         ? `Short inédito com referência cruzada ao vídeo ID: ${pauta.referenced_youtube_video_id}`
+        : null,
+      selectedRawFileName
+        ? `Vídeo bruto indicado pelo criador (pasta VIDEOS): ${selectedRawFileName}${selectedRawFileId ? ` [Drive ID: ${selectedRawFileId}]` : ""}`
         : null,
       observacoesExtra ? `Observações do criador: ${observacoesExtra}` : null,
     ].filter(Boolean);

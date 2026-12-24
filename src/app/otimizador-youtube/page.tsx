@@ -371,19 +371,52 @@ export default function OtimizadorPage() {
       `TÍTULO DE TRABALHO: ${found.titulo}`,
       `FORMATO: ${found.formato === 'short_12_month' ? 'YouTube Short (<60s)' : 'Vídeo Longo'}`,
       `STATUS NA ESTEIRA: ${statusLabel}`,
+      found.video_editado_drive_url ? `VÍDEO EDITADO IA: ${found.video_editado_drive_url}` : '',
       found.demanda_drive_url ? `PASTA DRIVE: ${found.demanda_drive_url}` : '',
       found.sinopse ? `SINOPSE / INSTRUÇÕES: ${found.sinopse}` : '',
       found.gancho_inicial ? `GANCHO INICIAL: ${found.gancho_inicial}` : '',
-      found.roteiro_preview ? `\nROTEIRO GRAVADO:\n${found.roteiro_preview}` : '',
+      found.ai_transcript_txt
+        ? `\nTRANSCRIÇÃO REAL DO VÍDEO EDITADO (SKILL 7):\n${found.ai_transcript_txt}`
+        : found.roteiro_preview
+          ? `\nROTEIRO GRAVADO:\n${found.roteiro_preview}`
+          : '',
     ]
       .filter(Boolean)
       .join('\n');
 
+    if (found.ai_transcript_srt && String(found.ai_transcript_srt).trim().length > 10) {
+      setRawTimedTranscript(String(found.ai_transcript_srt));
+    }
+
+    if (found.ai_chapters_json) {
+      try {
+        const parsedChapters =
+          typeof found.ai_chapters_json === 'string'
+            ? JSON.parse(found.ai_chapters_json)
+            : found.ai_chapters_json;
+        if (Array.isArray(parsedChapters) && parsedChapters.length > 0) {
+          const chaptersBlock = parsedChapters
+            .map((c: any) => `${c.timestamp || '00:00'} ${c.title || ''}`.trim())
+            .filter(Boolean)
+            .join('\n');
+          if (chaptersBlock) {
+            setOutputs((prev) => ({ ...prev, chapters: chaptersBlock }));
+          }
+        }
+      } catch {
+        // ignora capítulos malformados
+      }
+    }
+
     setTranscript(pautaBrief);
     setFileName(
-      `${found.source === 'demanda_edicao' ? 'Edição' : 'Pauta V2'} (${found.competencia || 'Atual'}) — ${found.nome_comercial}`
+      `${found.ai_transcript_srt ? 'Edição IA (.SRT + Capítulos)' : found.source === 'demanda_edicao' ? 'Edição' : 'Pauta V2'} (${found.competencia || 'Atual'}) — ${found.nome_comercial}`
     );
-    showToast(`📥 "${String(found.titulo).slice(0, 42)}..." carregada com DNA de ${found.nome_comercial}!`);
+    showToast(
+      found.ai_transcript_srt
+        ? `📥 "${String(found.titulo).slice(0, 38)}..." carregada com transcrição .SRT e capítulos da Edição IA!`
+        : `📥 "${String(found.titulo).slice(0, 42)}..." carregada com DNA de ${found.nome_comercial}!`
+    );
   }, []);
 
   // 3b. Buscar Pautas V2 & Vídeos da Edição prontos para Embalagem (Skill 4)

@@ -290,6 +290,10 @@ CREATE TABLE IF NOT EXISTS `demandas_edicao` (
   `mes_competencia` VARCHAR(7) NOT NULL,
   `notificacao_email_enviada` TINYINT(1) NOT NULL DEFAULT 0,
   `notificacao_email_enviada_em` DATETIME(3) DEFAULT NULL,
+  `rota_edicao` VARCHAR(32) NOT NULL DEFAULT 'EXTERNA',
+  `active_edit_job_id` CHAR(36) DEFAULT NULL,
+  `video_editado_drive_file_id` VARCHAR(128) DEFAULT NULL,
+  `video_editado_drive_url` TEXT DEFAULT NULL,
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   KEY `idx_demandas_condomino` (`condomino_id`),
@@ -606,6 +610,55 @@ CREATE TABLE IF NOT EXISTS `gestao_intervencoes_log` (
   KEY `idx_gestao_interv_playlist` (`playlist_id`, `created_at`),
   KEY `idx_gestao_interv_video` (`video_id`),
   CONSTRAINT `fk_gestao_interv_condomino` FOREIGN KEY (`condomino_id`) REFERENCES `condominos` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- 17. Edição Automatizada de Vídeos (Skill 7 — Fila Portal <-> Cloud Run / Oracle)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `video_edit_jobs` (
+  `id` CHAR(36) NOT NULL,
+  `demanda_edicao_id` CHAR(36) NOT NULL,
+  `pauta_v2_id` CHAR(36) DEFAULT NULL,
+  `condomino_id` CHAR(36) NOT NULL,
+  `mode` VARCHAR(32) NOT NULL DEFAULT 'ia_completa',
+  `format` VARCHAR(32) NOT NULL DEFAULT 'short_9_16',
+  `require_plan_approval` TINYINT(1) NOT NULL DEFAULT 0,
+  `source_drive_file_id` VARCHAR(128) NOT NULL,
+  `source_drive_file_name` VARCHAR(500) NOT NULL,
+  `source_drive_files_json` JSON DEFAULT NULL,
+  `source_size_bytes` BIGINT DEFAULT NULL,
+  `output_drive_folder_id` VARCHAR(128) DEFAULT NULL,
+  `output_drive_folder_url` TEXT DEFAULT NULL,
+  `output_video_file_id` VARCHAR(128) DEFAULT NULL,
+  `output_video_url` TEXT DEFAULT NULL,
+  `status` VARCHAR(40) NOT NULL DEFAULT 'QUEUED',
+  `progress_pct` TINYINT NOT NULL DEFAULT 0,
+  `progress_label` VARCHAR(160) DEFAULT NULL,
+  `preset_json` JSON DEFAULT NULL,
+  `assets_json` JSON DEFAULT NULL,
+  `edit_plan_json` LONGTEXT DEFAULT NULL,
+  `transcript_txt` LONGTEXT DEFAULT NULL,
+  `transcript_srt` LONGTEXT DEFAULT NULL,
+  `chapters_json` JSON DEFAULT NULL,
+  `duration_original_sec` DOUBLE DEFAULT NULL,
+  `duration_final_sec` DOUBLE DEFAULT NULL,
+  `retakes_removed_count` INT NOT NULL DEFAULT 0,
+  `worker_execution_id` VARCHAR(255) DEFAULT NULL,
+  `error_message` TEXT DEFAULT NULL,
+  `created_by` VARCHAR(255) DEFAULT NULL,
+  `approved_by` VARCHAR(255) DEFAULT NULL,
+  `approved_at` DATETIME(3) DEFAULT NULL,
+  `started_at` DATETIME(3) DEFAULT NULL,
+  `finished_at` DATETIME(3) DEFAULT NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_video_jobs_demanda` (`demanda_edicao_id`, `created_at`),
+  KEY `idx_video_jobs_status` (`status`, `created_at`),
+  KEY `idx_video_jobs_condomino` (`condomino_id`, `created_at`),
+  CONSTRAINT `fk_video_jobs_demanda` FOREIGN KEY (`demanda_edicao_id`) REFERENCES `demandas_edicao` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_video_jobs_pauta` FOREIGN KEY (`pauta_v2_id`) REFERENCES `pautas_v2` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_video_jobs_condomino` FOREIGN KEY (`condomino_id`) REFERENCES `condominos` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

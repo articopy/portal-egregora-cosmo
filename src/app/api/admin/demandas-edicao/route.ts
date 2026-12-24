@@ -20,6 +20,38 @@ function formatDemandaRow(r: any) {
     mes_competencia: r.mes_competencia,
     notificacao_email_enviada: toBool(r.notificacao_email_enviada),
     notificacao_email_enviada_em: r.notificacao_email_enviada_em,
+    rota_edicao: r.rota_edicao || "EXTERNA",
+    active_edit_job_id: r.active_edit_job_id || null,
+    video_editado_drive_file_id: r.video_editado_drive_file_id || null,
+    video_editado_drive_url: r.video_editado_drive_url || null,
+    active_edit_job: r.j_id
+      ? {
+          id: r.j_id,
+          mode: r.j_mode,
+          format: r.j_format,
+          status: r.j_status,
+          progress_pct: Number(r.j_progress_pct || 0),
+          progress_label: r.j_progress_label || null,
+          source_drive_file_name: r.j_source_drive_file_name || null,
+          output_drive_folder_url: r.j_output_drive_folder_url || null,
+          output_video_file_id: r.j_output_video_file_id || null,
+          output_video_url: r.j_output_video_url || null,
+          preview_embed_url: r.j_output_video_file_id
+            ? `https://drive.google.com/file/d/${r.j_output_video_file_id}/preview`
+            : null,
+          duration_original_sec:
+            r.j_duration_original_sec !== null && r.j_duration_original_sec !== undefined
+              ? Number(r.j_duration_original_sec)
+              : null,
+          duration_final_sec:
+            r.j_duration_final_sec !== null && r.j_duration_final_sec !== undefined
+              ? Number(r.j_duration_final_sec)
+              : null,
+          retakes_removed_count: Number(r.j_retakes_removed_count || 0),
+          error_message: r.j_error_message || null,
+          require_plan_approval: toBool(r.j_require_plan_approval),
+        }
+      : null,
     pauta_v2_id: r.pauta_v2_id || null,
     created_at: r.created_at,
     condomino: r.c_id
@@ -28,6 +60,7 @@ function formatDemandaRow(r: any) {
           nome_comercial: r.c_nome_comercial,
           nome_completo: r.c_nome_completo,
           email: r.c_email,
+          drive_folder_url: r.c_drive_folder_url || null,
         }
       : null,
     editor: r.e_id
@@ -47,12 +80,24 @@ function formatDemandaRow(r: any) {
 const SELECT_DEMANDA_JOIN = `
   SELECT d.*,
          p.id AS pauta_v2_id,
-         c.id AS c_id, c.nome_comercial AS c_nome_comercial, c.nome_completo AS c_nome_completo, c.email AS c_email,
-         e.id AS e_id, e.nome AS e_nome, e.email AS e_email, e.telefone AS e_telefone, e.chave_pix AS e_chave_pix, e.valor_padrao AS e_valor_padrao, e.isento_contrato AS e_isento_contrato
+         c.id AS c_id, c.nome_comercial AS c_nome_comercial, c.nome_completo AS c_nome_completo, c.email AS c_email, c.drive_folder_url AS c_drive_folder_url,
+         e.id AS e_id, e.nome AS e_nome, e.email AS e_email, e.telefone AS e_telefone, e.chave_pix AS e_chave_pix, e.valor_padrao AS e_valor_padrao, e.isento_contrato AS e_isento_contrato,
+         j.id AS j_id, j.mode AS j_mode, j.format AS j_format, j.status AS j_status,
+         j.progress_pct AS j_progress_pct, j.progress_label AS j_progress_label,
+         j.source_drive_file_name AS j_source_drive_file_name,
+         j.output_drive_folder_url AS j_output_drive_folder_url,
+         j.output_video_file_id AS j_output_video_file_id,
+         j.output_video_url AS j_output_video_url,
+         j.duration_original_sec AS j_duration_original_sec,
+         j.duration_final_sec AS j_duration_final_sec,
+         j.retakes_removed_count AS j_retakes_removed_count,
+         j.error_message AS j_error_message,
+         j.require_plan_approval AS j_require_plan_approval
   FROM demandas_edicao d
   LEFT JOIN pautas_v2 p ON p.demanda_edicao_id = d.id
   LEFT JOIN condominos c ON c.id = d.condomino_id
   LEFT JOIN editores e ON e.id = d.editor_id
+  LEFT JOIN video_edit_jobs j ON j.id = d.active_edit_job_id
 `;
 
 export async function GET(req: Request) {

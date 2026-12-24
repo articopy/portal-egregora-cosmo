@@ -141,15 +141,27 @@ export function readTrainingMaterial(rawFilename: string): {
 
   const dir = getStorageDir();
   const fullPath = path.resolve(dir, safeFilename);
-  if (!fullPath.startsWith(dir + path.sep) || !fs.existsSync(fullPath)) {
+  let resolvedFile: string | null = null;
+
+  if (fullPath.startsWith(dir + path.sep) && fs.existsSync(fullPath)) {
+    resolvedFile = fullPath;
+  } else {
+    const bundledDir = path.resolve(process.cwd(), "database", "treinamentos-assets");
+    const bundledPath = path.resolve(bundledDir, safeFilename);
+    if (bundledPath.startsWith(bundledDir + path.sep) && fs.existsSync(bundledPath)) {
+      resolvedFile = bundledPath;
+    }
+  }
+
+  if (!resolvedFile) {
     return null;
   }
 
-  const stat = fs.statSync(fullPath);
+  const stat = fs.statSync(resolvedFile);
   if (!stat.isFile()) return null;
 
   return {
-    buffer: fs.readFileSync(fullPath),
+    buffer: fs.readFileSync(resolvedFile),
     contentType: meta.mime,
     safeFilename,
   };

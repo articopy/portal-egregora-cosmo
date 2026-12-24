@@ -5,6 +5,7 @@ const PRIMARY_TOKEN_ID = "primary_channel";
 const OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/yt-analytics.readonly",
   "https://www.googleapis.com/auth/youtube.readonly",
+  "https://www.googleapis.com/auth/drive",
 ].join(" ");
 
 function getEncryptionKey(): Buffer {
@@ -206,7 +207,27 @@ export async function disconnectYoutubeOAuth() {
   await execute(`DELETE FROM youtube_oauth_tokens WHERE id = ?`, [PRIMARY_TOKEN_ID]);
 }
 
-export async function getValidYoutubeOAuthAccessToken(): Promise<string> {
+/**
+ * Retorna um access token OAuth 2.0 válido (curta duração) da conta Google conectada no Portal
+ * caso ela tenha autorizado o escopo `https://www.googleapis.com/auth/drive`.
+ * Permite que o video-worker faça upload no "Meu Drive" usando a cota real do proprietário.
+ */
+export async function getValidGoogleDriveOAuthAccessToken(
+  minRemainingMs: number = 45 * 60_000
+): Promise<string | null> {
+  const row = await queryOne<any>(
+    `SELECT scope FROM youtube_oauth_tokens WHERE id = ? LIMIT 1`,
+    [PRIMARY_TOKEN_ID]
+  );
+  if (!row || !String(row.scope || "").includes("auth/drive")) {
+    return null;
+  }
+  return getValidYoutubeOAuthAccessToken(minRemainingMs);
+}
+
+export async function getValidYoutubeOAuthAccessToken(
+  minRemainingMs: number = 120_000
+): Promise<string> {
   const row = await queryOne<any>(
     `SELECT * FROM youtube_oauth_tokens WHERE id = ? LIMIT 1`,
     [PRIMARY_TOKEN_ID]
@@ -216,7 +237,7 @@ export async function getValidYoutubeOAuthAccessToken(): Promise<string> {
   }
 
   const expiresAtMs = row.expires_at ? new Date(row.expires_at).getTime() : 0;
-  if (expiresAtMs > Date.now() + 120_000) {
+  if (expiresAtMs > Date.now() + minRemainingMs) {
     return decryptSecret(row.access_token_enc);
   }
 
