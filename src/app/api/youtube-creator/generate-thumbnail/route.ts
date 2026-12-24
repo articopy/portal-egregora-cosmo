@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser, isUserAdmin } from '@/lib/auth';
-import { buildGeminiGenerateUrl } from '@/lib/agents/gemini-orchestrator';
+import { buildGeminiGenerateUrl, resolveGeminiApiKeys } from '@/lib/agents/gemini-orchestrator';
 
 export async function POST(request: Request) {
   // 1. Validar autenticação e autorização
@@ -14,11 +14,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Acesso proibido. Apenas administradores.' }, { status: 403 });
   }
 
-  // 2. Obter chave do Gemini / Google AI Studio
-  const clientKey = request.headers.get('x-gemini-api-key');
-  const geminiKey = clientKey || process.env.GEMINI_API_KEY;
+  // 2. Obter chaves candidatas do Gemini (header customizado + servidor com fallback automático)
+  const { keys: apiKeys, clientKey, serverKeys } = resolveGeminiApiKeys(
+    request.headers.get('x-gemini-api-key')
+  );
 
-  if (!geminiKey) {
+  if (apiKeys.length === 0) {
     return NextResponse.json({ error: 'Chave de API do Gemini não configurada.' }, { status: 400 });
   }
 
@@ -155,48 +156,72 @@ export async function POST(request: Request) {
 
       const imageModels = ['gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-2.5-flash-image'];
       let lastError = 'Falha ao gerar imagem.';
+      let clientKeyFailedAuth = false;
 
-      for (const imgModel of imageModels) {
-        const nanoBananaUrl = buildGeminiGenerateUrl(imgModel, geminiKey);
+      const isKeyAuthErr = (status: number, msgLower: string) =>
+        (status === 400 || status === 401 || status === 403) &&
+        (msgLower.includes('api key') ||
+          msgLower.includes('key not valid') ||
+          msgLower.includes('api_key') ||
+          msgLower.includes('expired') ||
+          msgLower.includes('permission') ||
+          msgLower.includes('blocked'));
 
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          const res = await fetch(nanoBananaUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts }],
-              ...(imgModel.includes('exp-image-generation')
-                ? { generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }
-                : {})
-            })
-          });
+      for (const activeKey of apiKeys) {
+        const isClientAttempt = Boolean(clientKey) && activeKey === clientKey && !serverKeys.includes(activeKey);
+        let keyRejected = false;
 
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            lastError = errData?.error?.message || `Falha ao gerar imagem (${res.status}).`;
-            console.warn(`[Nano Banana] Erro na variação ${index + 1} (${imgModel}, tentativa ${attempt}):`, errData);
-            if ((res.status === 503 || res.status === 429) && attempt < 2) {
-              await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
-              continue;
+        for (const imgModel of imageModels) {
+          const nanoBananaUrl = buildGeminiGenerateUrl(imgModel, activeKey);
+
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            const res = await fetch(nanoBananaUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts }],
+                ...(imgModel.includes('exp-image-generation')
+                  ? { generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }
+                  : {})
+              })
+            });
+
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              lastError = errData?.error?.message || `Falha ao gerar imagem (${res.status}).`;
+              const errLower = lastError.toLowerCase();
+              console.warn(`[Nano Banana] Erro na variação ${index + 1} (${imgModel}, tentativa ${attempt}):`, errData);
+              if (isKeyAuthErr(res.status, errLower)) {
+                if (isClientAttempt) clientKeyFailedAuth = true;
+                keyRejected = true;
+                break;
+              }
+              if ((res.status === 503 || res.status === 429) && attempt < 2) {
+                await new Promise(resolve => setTimeout(resolve, 1200 * attempt));
+                continue;
+              }
+              break;
             }
-            break;
+
+            const data = await res.json();
+            const candidateParts = data?.candidates?.[0]?.content?.parts || [];
+
+            // Procura a parte que contém a imagem (inlineData)
+            for (const part of candidateParts) {
+              if (part?.inlineData?.data) {
+                const mime = part.inlineData.mimeType || 'image/png';
+                return {
+                  id: `nano-thumb-${Date.now()}-${index + 1}`,
+                  title: thumbnailTitle || `Opção ${index + 1}`,
+                  dataUrl: `data:${mime};base64,${part.inlineData.data}`,
+                  mimeType: mime,
+                  usedServerFallback: clientKeyFailedAuth && !isClientAttempt,
+                };
+              }
+            }
           }
 
-          const data = await res.json();
-          const candidateParts = data?.candidates?.[0]?.content?.parts || [];
-
-          // Procura a parte que contém a imagem (inlineData)
-          for (const part of candidateParts) {
-            if (part?.inlineData?.data) {
-              const mime = part.inlineData.mimeType || 'image/png';
-              return {
-                id: `nano-thumb-${Date.now()}-${index + 1}`,
-                title: thumbnailTitle || `Opção ${index + 1}`,
-                dataUrl: `data:${mime};base64,${part.inlineData.data}`,
-                mimeType: mime
-              };
-            }
-          }
+          if (keyRejected) break;
         }
       }
 
@@ -223,7 +248,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       images: successfulImages,
-      count: successfulImages.length
+      count: successfulImages.length,
+      usedServerFallback: successfulImages.some((img: any) => img.usedServerFallback),
     });
 
   } catch (error: any) {

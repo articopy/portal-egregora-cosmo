@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { execute, newId, query, queryOne, toMysqlDatetime } from "@/lib/db";
 import { z } from "zod";
 
@@ -13,6 +15,7 @@ export interface LLMGenerateOptions<TSchema extends z.ZodTypeAny> {
   forCreator?: boolean;
   temperature?: number;
   maxOutputTokens?: number;
+  extraApiKeys?: string[];
 }
 
 export interface LLMGenerateResult<T> {
@@ -66,22 +69,86 @@ function estimateCostUsd(model: string, promptTokens: number, completionTokens: 
   return Number(cost.toFixed(6));
 }
 
-function getGeminiApiKeys(): string[] {
+function cleanApiKeyValue(raw?: string | null): string {
+  let val = String(raw || "").trim();
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
+function readEnvVarFromDisk(varName: string): string {
+  try {
+    const cwd = process.cwd();
+    const candidateFiles = [
+      path.join(cwd, ".env"),
+      path.join(cwd, ".env.production"),
+      path.join(cwd, ".env.local"),
+      path.join(cwd, "env.production"),
+    ];
+    const re = new RegExp(`^\\s*${varName}\\s*=\\s*(.*)$`, "m");
+    for (const filePath of candidateFiles) {
+      if (!fs.existsSync(filePath)) continue;
+      const content = fs.readFileSync(filePath, "utf8");
+      const match = content.match(re);
+      if (match && match[1]) {
+        const cleaned = cleanApiKeyValue(match[1]);
+        if (cleaned) return cleaned;
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+  return "";
+}
+
+export function getServerGeminiApiKeys(): string[] {
   const keys: string[] = [];
-  const pautasDedicated = (process.env.PAUTAS_GEMINI_API_KEY || "").trim();
-  const primary = (process.env.GEMINI_API_KEY || "").trim();
-  const fallback = (process.env.GEMINI_API_KEY_FALLBACK || "").trim();
-  const multi = (process.env.GEMINI_API_KEYS || "").trim();
+  const pautasDedicated = cleanApiKeyValue(process.env.PAUTAS_GEMINI_API_KEY);
+  const primary = cleanApiKeyValue(process.env.GEMINI_API_KEY);
+  const fallback = cleanApiKeyValue(process.env.GEMINI_API_KEY_FALLBACK);
+  const multi = cleanApiKeyValue(process.env.GEMINI_API_KEYS);
 
   if (pautasDedicated) keys.push(pautasDedicated);
   if (primary) keys.push(primary);
   if (fallback) keys.push(fallback);
   if (multi) {
-    for (const k of multi.split(",").map((s) => s.trim()).filter(Boolean)) {
+    for (const k of multi.split(",").map((s) => cleanApiKeyValue(s)).filter(Boolean)) {
       keys.push(k);
     }
   }
+
+  // Também anexa chaves distintas dos arquivos .env em disco como fallback
+  // (protege contra Passenger sem env injetado ou chave antiga/expirada no hPanel)
+  for (const envName of ["PAUTAS_GEMINI_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY_FALLBACK"]) {
+    const fromFile = readEnvVarFromDisk(envName);
+    if (fromFile) keys.push(fromFile);
+  }
+  const multiFromFile = readEnvVarFromDisk("GEMINI_API_KEYS");
+  if (multiFromFile) {
+    for (const k of multiFromFile.split(",").map((s) => cleanApiKeyValue(s)).filter(Boolean)) {
+      keys.push(k);
+    }
+  }
+
   return Array.from(new Set(keys));
+}
+
+export function resolveGeminiApiKeys(clientKeyRaw?: string | null): {
+  keys: string[];
+  serverKeys: string[];
+  clientKey: string;
+} {
+  const clientKey = cleanApiKeyValue(clientKeyRaw);
+  const serverKeys = getServerGeminiApiKeys();
+  const keys = Array.from(new Set([clientKey, ...serverKeys].filter(Boolean)));
+  return { keys, serverKeys, clientKey };
+}
+
+function getGeminiApiKeys(extraApiKeys?: string[]): string[] {
+  const serverKeys = getServerGeminiApiKeys();
+  const extras = (extraApiKeys || []).map((k) => cleanApiKeyValue(k)).filter(Boolean);
+  return Array.from(new Set([...serverKeys, ...extras]));
 }
 
 export function isVertexExpressApiKey(_apiKey: string): boolean {
@@ -259,7 +326,7 @@ class GeminiOrchestratorProvider implements LLMProvider {
   async generateStructuredJSON<TSchema extends z.ZodTypeAny>(
     options: LLMGenerateOptions<TSchema>
   ): Promise<LLMGenerateResult<z.infer<TSchema>>> {
-    const apiKeys = getGeminiApiKeys();
+    const apiKeys = getGeminiApiKeys(options.extraApiKeys);
     if (apiKeys.length === 0) {
       throw new Error("GEMINI_API_KEY não configurada no servidor.");
     }

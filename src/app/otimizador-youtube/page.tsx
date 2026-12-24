@@ -192,6 +192,7 @@ export default function OtimizadorPage() {
   // Chaves de API
   const [geminiKey, setGeminiKey] = useState<string>('');
   const [serverHasGeminiKey, setServerHasGeminiKey] = useState<boolean>(false);
+  const [keysStatusLoaded, setKeysStatusLoaded] = useState<boolean>(false);
   const [showConfig, setShowConfig] = useState<boolean>(false);
 
   // Criadores (DNA Editorial)
@@ -303,6 +304,8 @@ export default function OtimizadorPage() {
           }
         } catch (err) {
           console.error('Erro ao verificar status das chaves:', err);
+        } finally {
+          setKeysStatusLoaded(true);
         }
 
         fetchCreators();
@@ -312,17 +315,17 @@ export default function OtimizadorPage() {
     checkAuth();
   }, [router]);
 
-  // 2. Carregar chaves locais do Gemini
+  // 2. Carregar chaves locais do Gemini (aguarda keys-status para evitar abrir modal à toa)
   useEffect(() => {
     if (isAdmin === true && typeof window !== 'undefined') {
-      const savedGemini = localStorage.getItem('cosmoalma_gemini_key') || '';
+      const savedGemini = (localStorage.getItem('cosmoalma_gemini_key') || '').trim();
       setGeminiKey(savedGemini);
 
-      if (!savedGemini && !serverHasGeminiKey) {
+      if (keysStatusLoaded && !savedGemini && !serverHasGeminiKey) {
         setShowConfig(true);
       }
     }
-  }, [isAdmin, serverHasGeminiKey]);
+  }, [isAdmin, serverHasGeminiKey, keysStatusLoaded]);
 
   // 3. Buscar Condôminos / Criadores via API autenticada (MySQL)
   const fetchCreators = async () => {
@@ -469,10 +472,14 @@ export default function OtimizadorPage() {
     setRunningSkill4(true);
     try {
       const extraLinks = [promoContent, referenceUrls].filter(Boolean).join('\n').trim();
+      const headers: HeadersInit = { 'Content-Type': 'application/json' };
+      if (geminiKey.trim()) {
+        headers['x-gemini-api-key'] = geminiKey.trim();
+      }
       const res = await fetch('/api/admin/agents/seo-packaging', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           pautaId: selectedPautaId,
           transcriptText: transcript.trim() || undefined,
@@ -526,9 +533,27 @@ export default function OtimizadorPage() {
 
   const handleSaveKey = (e: React.FormEvent) => {
     e.preventDefault();
-    localStorage.setItem('cosmoalma_gemini_key', geminiKey);
-    showToast('Chave de API do Gemini salva com sucesso!');
+    const cleaned = geminiKey.trim();
+    setGeminiKey(cleaned);
+    if (cleaned) {
+      localStorage.setItem('cosmoalma_gemini_key', cleaned);
+      showToast('Chave de API local do Gemini salva com sucesso!');
+    } else {
+      localStorage.removeItem('cosmoalma_gemini_key');
+      showToast('Chave local removida. Usando chave configurada no servidor.');
+    }
     setShowConfig(false);
+  };
+
+  const handleClearLocalKey = () => {
+    setGeminiKey('');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('cosmoalma_gemini_key');
+    }
+    showToast('Chave local removida. Agora usando a chave oficial do servidor!');
+    if (serverHasGeminiKey) {
+      setShowConfig(false);
+    }
   };
 
   // Leitura de arquivo TXT, SRT ou VTT com FileReader
@@ -576,10 +601,14 @@ export default function OtimizadorPage() {
 
     setIsGeneratingChapters(true);
     try {
+      const headers: HeadersInit = { 'Content-Type': 'application/json' };
+      if (geminiKey.trim()) {
+        headers['x-gemini-api-key'] = geminiKey.trim();
+      }
       const res = await fetch('/api/admin/otimizador/chapters', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           rawTranscript: sourceText,
           condominoId: selectedCreatorId || undefined,
@@ -1141,6 +1170,11 @@ ${processedText}`;
 
       const data = await res.json();
       if (res.ok) {
+        if (data.usedServerFallback && typeof window !== 'undefined') {
+          localStorage.removeItem('cosmoalma_gemini_key');
+          setGeminiKey('');
+        }
+
         setOutputs(prev => ({
           ...prev,
           [type]: data.text
@@ -1162,7 +1196,11 @@ ${processedText}`;
         }
 
         setActiveTab(type);
-        showToast('Parâmetro gerado com sucesso!');
+        showToast(
+          data.usedServerFallback
+            ? 'Parâmetro gerado com a chave oficial do servidor (chave local antiga removida)!'
+            : 'Parâmetro gerado com sucesso!'
+        );
       } else {
         const errorMsg = data.error || 'Erro na geração.';
         showToast(`Erro: ${errorMsg}`);
@@ -1222,6 +1260,10 @@ ${processedText}`;
 
       const data = await res.json();
       if (res.ok && data.images) {
+        if (data.usedServerFallback && typeof window !== 'undefined') {
+          localStorage.removeItem('cosmoalma_gemini_key');
+          setGeminiKey('');
+        }
         const rawImgs: NanoImage[] = data.images.map((img: any) => ({
           ...img,
           rawUrl: img.dataUrl
@@ -1230,7 +1272,11 @@ ${processedText}`;
 
         // Aplica o compositor das 2 marcas com as escalas e posições selecionadas
         await recomposeThumbnails(rawImgs);
-        showToast('3 opções de thumbnails geradas com Co-Branding oficial!');
+        showToast(
+          data.usedServerFallback
+            ? '3 opções de thumbnails geradas com a chave do servidor (chave local antiga removida)!'
+            : '3 opções de thumbnails geradas com Co-Branding oficial!'
+        );
       } else {
         const errorMsg = data.error || data.details?.error?.message || 'Falha ao gerar imagens com Nano Banana.';
         showToast(`Erro Nano Banana: ${errorMsg}`);
@@ -1327,20 +1373,38 @@ ${processedText}`;
           {/* Modal / Card Chave Gemini */}
           {showConfig && (
             <div className={styles.glassCard} style={{ marginBottom: '1.5rem', borderColor: 'var(--accent-purple)' }}>
-              <h2 className={styles.detailTitle} style={{ marginBottom: '0.5rem' }}>🔑 Chave de API do Gemini</h2>
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+                <h2 className={styles.detailTitle} style={{ margin: 0 }}>🔑 Chave de API do Gemini</h2>
+                <span
+                  className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${
+                    serverHasGeminiKey
+                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                      : 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                  }`}
+                >
+                  {serverHasGeminiKey ? '✅ Chave ativa no servidor' : '⚠️ Servidor sem chave configurada'}
+                </span>
+              </div>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-                Se já configurada no servidor (produção), você não precisa preencher este campo.
+                {serverHasGeminiKey
+                  ? 'A chave oficial do Gemini já está configurada no servidor. Deixe o campo abaixo vazio para usar a chave do servidor automaticamente.'
+                  : 'Informe uma chave de API do Google Gemini (AI Studio) ou configure GEMINI_API_KEY / PAUTAS_GEMINI_API_KEY no servidor.'}
               </p>
-              <form onSubmit={handleSaveKey} style={{ display: 'flex', gap: '10px' }}>
+              <form onSubmit={handleSaveKey} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 <input 
                   type="password" 
                   className={styles.formInput} 
                   value={geminiKey} 
                   onChange={(e) => setGeminiKey(e.target.value)}
-                  placeholder="Chave de API do Google Gemini"
-                  style={{ flex: 1 }}
+                  placeholder={serverHasGeminiKey ? 'Opcional (usando chave do servidor)' : 'Chave de API do Google Gemini'}
+                  style={{ flex: 1, minWidth: '220px' }}
                 />
                 <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Salvar</button>
+                {geminiKey && (
+                  <button type="button" className={`${styles.btn} ${styles.btnSecondary}`} onClick={handleClearLocalKey}>
+                    🗑️ Limpar chave local
+                  </button>
+                )}
                 <button type="button" className={`${styles.btn} ${styles.btnSecondary}`} onClick={() => setShowConfig(false)}>Fechar</button>
               </form>
             </div>

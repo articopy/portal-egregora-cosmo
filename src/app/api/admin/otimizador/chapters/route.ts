@@ -48,6 +48,8 @@ export async function POST(request: Request) {
     const rawTranscript = String(body?.rawTranscript || "").trim();
     const targetChapters = Math.max(3, Math.min(12, Number(body?.targetChapters) || 7));
     const condominoId = body?.condominoId ? String(body.condominoId).trim() : null;
+    const clientApiKey = request.headers.get("x-gemini-api-key");
+    const extraApiKeys = clientApiKey ? [clientApiKey] : undefined;
 
     if (rawTranscript.length < 40) {
       return NextResponse.json(
@@ -110,6 +112,7 @@ Retorne ESTRITAMENTE JSON:
           forCreator: false,
           temperature: 0.45,
           maxOutputTokens: 2048,
+          extraApiKeys,
         });
 
         // Garante que os timestamps reais detectados nunca sejam alterados pelo LLM
@@ -159,6 +162,7 @@ Retorne ESTRITAMENTE JSON:
       forCreator: false,
       temperature: 0.5,
       maxOutputTokens: 2048,
+      extraApiKeys,
     });
 
     const textBlock = res.data.chapters

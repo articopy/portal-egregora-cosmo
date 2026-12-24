@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { execute, newId, queryOne, toMysqlDatetime } from "@/lib/db";
-import { buildGeminiGenerateUrl } from "@/lib/agents/gemini-orchestrator";
+import { buildGeminiGenerateUrl, getServerGeminiApiKeys } from "@/lib/agents/gemini-orchestrator";
 import { loadMergedCreatorDna } from "@/lib/agents/vault-loader";
 import { saveBrollImageBuffer } from "@/lib/broll-storage";
 
@@ -17,9 +17,7 @@ export async function POST(
   const { error, user } = await requireAdmin(request);
   if (error) return error;
 
-  const primaryKey = (process.env.PAUTAS_GEMINI_API_KEY || process.env.GEMINI_API_KEY || "").trim();
-  const fallbackKey = (process.env.GEMINI_API_KEY_FALLBACK || process.env.GEMINI_API_KEY || "").trim();
-  const apiKeys = Array.from(new Set([primaryKey, fallbackKey].filter(Boolean)));
+  const apiKeys = getServerGeminiApiKeys();
   if (apiKeys.length === 0) {
     return NextResponse.json(
       { detail: "Chave GEMINI_API_KEY / PAUTAS_GEMINI_API_KEY não configurada no servidor." },

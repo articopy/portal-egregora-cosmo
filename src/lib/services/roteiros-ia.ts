@@ -1,6 +1,6 @@
 // Serviço de Inteligência Artificial: Laboratório de Conteúdo & Roteiros Virais
 // Portal Egrégora (Cosmo Alma TV LTDA)
-import { buildGeminiGenerateUrl } from '@/lib/agents/gemini-orchestrator';
+import { buildGeminiGenerateUrl, getServerGeminiApiKeys } from '@/lib/agents/gemini-orchestrator';
 
 export interface PerfilEditorial {
   nome_programa?: string;
@@ -40,7 +40,8 @@ export async function generateWeeklyPitch(params: {
   perfilEditorial?: PerfilEditorial | null;
 }): Promise<PitchData> {
   const { condominoNome, playlistNome = '', recentTitles = [], perfilEditorial = null } = params;
-  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const geminiKeys = getServerGeminiApiKeys();
+  const geminiKey = geminiKeys[0] || '';
 
   const nomePrograma = perfilEditorial?.nome_programa || playlistNome || condominoNome;
   const nicho = perfilEditorial?.nicho || playlistNome || 'Autoconhecimento e Espiritualidade Aplicada';
@@ -131,7 +132,8 @@ export async function generateFullScript(params: {
   perfilEditorial?: PerfilEditorial | null;
 }): Promise<FullScriptData> {
   const { pitch, condominoNome, perfilEditorial = null } = params;
-  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const geminiKeys = getServerGeminiApiKeys();
+  const geminiKey = geminiKeys[0] || '';
 
   const tomDeVoz = perfilEditorial?.tom_de_voz || 'Acolhedor, provocativo, empático e com autoridade prática';
   const linhasVermelhas = perfilEditorial?.linhas_vermelhas || '';

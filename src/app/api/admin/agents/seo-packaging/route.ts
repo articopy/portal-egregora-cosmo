@@ -33,12 +33,14 @@ export async function POST(request: Request) {
 
     const transcriptText = body?.transcriptText ? String(body.transcriptText) : null;
     const extraLinksText = body?.extraLinksText ? String(body.extraLinksText) : null;
+    const clientApiKey = request.headers.get("x-gemini-api-key");
 
     const result = await runSkill4SeoPackaging({
       pautaId: pautaId || null,
       demandaId: demandaId || null,
       transcriptText,
       extraLinksText,
+      extraApiKeys: clientApiKey ? [clientApiKey] : undefined,
     });
 
     return NextResponse.json({

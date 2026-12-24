@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedUser, isUserAdmin } from '@/lib/auth';
 import { safeFetchExternalHtml } from '@/lib/security';
 import { rateLimit } from '@/lib/rate-limit';
-import { buildGeminiGenerateUrl } from '@/lib/agents/gemini-orchestrator';
+import { buildGeminiGenerateUrl, resolveGeminiApiKeys } from '@/lib/agents/gemini-orchestrator';
 import fs from 'fs';
 import path from 'path';
 
@@ -47,12 +47,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Limite de gerações por minuto atingido.' }, { status: 429 });
   }
 
-  // Obtém a chave de API do header customizado ou do ambiente do servidor
-  const clientKey = request.headers.get('x-gemini-api-key');
-  const geminiKey = clientKey || process.env.GEMINI_API_KEY;
+  // Obtém as chaves de API candidatas (header customizado + chaves configuradas no servidor com fallback automático)
+  const { keys: apiKeys, clientKey, serverKeys } = resolveGeminiApiKeys(
+    request.headers.get('x-gemini-api-key')
+  );
 
-  if (!geminiKey) {
-    return NextResponse.json({ error: 'Chave de API do Gemini não fornecida.' }, { status: 400 });
+  if (apiKeys.length === 0) {
+    return NextResponse.json({ error: 'Chave de API do Gemini não configurada no servidor nem informada no navegador.' }, { status: 400 });
   }
 
   try {
@@ -137,84 +138,114 @@ export async function POST(request: Request) {
     let response: any = null;
     let data: any = null;
     let modelUsed = primaryModel;
+    let succeeded = false;
+    let usedServerFallback = false;
+    let clientKeyFailedAuth = false;
 
-    for (let mIdx = 0; mIdx < fallbackChain.length; mIdx++) {
-      const candidateModel = fallbackChain[mIdx];
-      const url = buildGeminiGenerateUrl(candidateModel, geminiKey);
-      const maxAttemptsForModel = mIdx === 0 ? 2 : 1;
-      let delayMs = 1200;
-      let succeeded = false;
+    const isApiKeyAuthError = (status: number | undefined, msgLower: string) =>
+      (status === 400 || status === 401 || status === 403) &&
+      (msgLower.includes('api key') ||
+        msgLower.includes('key not valid') ||
+        msgLower.includes('api_key') ||
+        msgLower.includes('expired') ||
+        msgLower.includes('permission') ||
+        msgLower.includes('blocked'));
 
-      for (let attempt = 1; attempt <= maxAttemptsForModel; attempt++) {
-        try {
-          response = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(requestPayload)
-          });
+    for (let kIdx = 0; kIdx < apiKeys.length && !succeeded; kIdx++) {
+      const activeKey = apiKeys[kIdx];
+      const isClientKeyAttempt = Boolean(clientKey) && activeKey === clientKey && !serverKeys.includes(activeKey);
 
-          data = await response.json();
+      for (let mIdx = 0; mIdx < fallbackChain.length; mIdx++) {
+        const candidateModel = fallbackChain[mIdx];
+        const url = buildGeminiGenerateUrl(candidateModel, activeKey);
+        const maxAttemptsForModel = mIdx === 0 ? 2 : 1;
+        let delayMs = 1200;
 
-          if (response.ok) {
-            modelUsed = candidateModel;
-            succeeded = true;
-            break;
-          }
+        for (let attempt = 1; attempt <= maxAttemptsForModel; attempt++) {
+          try {
+            response = await fetch(url, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify(requestPayload)
+            });
 
-          const status = response.status;
-          const errMsg = (data?.error?.message || '').toLowerCase();
-          const isTransientOrModelError =
-            status === 503 ||
-            status === 429 ||
-            status === 404 ||
-            status === 500 ||
-            errMsg.includes('high demand') ||
-            errMsg.includes('overloaded') ||
-            errMsg.includes('not found') ||
-            errMsg.includes('quota');
+            data = await response.json().catch(() => ({}));
 
-          if (isTransientOrModelError) {
-            if (attempt < maxAttemptsForModel && (status === 503 || status === 429)) {
-              console.warn(`[Gemini API] Modelo ${candidateModel} ocupado (status ${status}, tentativa ${attempt}). Aguardando ${delayMs}ms...`);
+            if (response.ok) {
+              modelUsed = candidateModel;
+              succeeded = true;
+              if (clientKeyFailedAuth && !isClientKeyAttempt) {
+                usedServerFallback = true;
+              }
+              break;
+            }
+
+            const status = response.status;
+            const errMsg = (data?.error?.message || '').toLowerCase();
+
+            if (isApiKeyAuthError(status, errMsg)) {
+              if (isClientKeyAttempt) {
+                clientKeyFailedAuth = true;
+              }
+              console.warn(`[Gemini API] Chave #${kIdx + 1} rejeitada (status ${status}: ${data?.error?.message}). Tentando próxima chave disponível...`);
+              break;
+            }
+
+            const isTransientOrModelError =
+              status === 503 ||
+              status === 429 ||
+              status === 404 ||
+              status === 500 ||
+              errMsg.includes('high demand') ||
+              errMsg.includes('overloaded') ||
+              errMsg.includes('not found') ||
+              errMsg.includes('quota');
+
+            if (isTransientOrModelError) {
+              if (attempt < maxAttemptsForModel && (status === 503 || status === 429)) {
+                console.warn(`[Gemini API] Modelo ${candidateModel} ocupado (status ${status}, tentativa ${attempt}). Aguardando ${delayMs}ms...`);
+                await new Promise(resolve => setTimeout(resolve, delayMs));
+                delayMs *= 2;
+                continue;
+              }
+              console.warn(`[Gemini API] Modelo ${candidateModel} indisponível (status ${status}: ${data?.error?.message}). Alternando para próximo modelo de fallback...`);
+              break;
+            } else {
+              break;
+            }
+          } catch (err: any) {
+            console.warn(`[Gemini API] Erro de rede no modelo ${candidateModel} (tentativa ${attempt}): ${err.message}`);
+            if (attempt < maxAttemptsForModel) {
               await new Promise(resolve => setTimeout(resolve, delayMs));
               delayMs *= 2;
-              continue;
             }
-            console.warn(`[Gemini API] Modelo ${candidateModel} indisponível (status ${status}: ${data?.error?.message}). Alternando para próximo modelo de fallback...`);
-            break;
-          } else {
-            // Erro de autenticação/chave inválida (400/403) não deve ciclar todos os modelos
-            break;
-          }
-        } catch (err: any) {
-          console.warn(`[Gemini API] Erro de rede no modelo ${candidateModel} (tentativa ${attempt}): ${err.message}`);
-          if (attempt < maxAttemptsForModel) {
-            await new Promise(resolve => setTimeout(resolve, delayMs));
-            delayMs *= 2;
           }
         }
-      }
 
-      if (succeeded) {
-        break;
-      }
+        if (succeeded) {
+          break;
+        }
 
-      // Se for erro de chave de API inválida, interrompe o fallback imediatamente
-      const errStatus = response?.status;
-      const rawErrMsg = (data?.error?.message || '').toLowerCase();
-      if ((errStatus === 400 || errStatus === 403) && (rawErrMsg.includes('api key') || rawErrMsg.includes('key not valid'))) {
-        break;
+        // Se a chave atual foi rejeitada por erro de API key/autenticação, pula direto para a próxima chave sem ciclar todos os modelos
+        const errStatus = response?.status;
+        const rawErrMsg = (data?.error?.message || '').toLowerCase();
+        if (isApiKeyAuthError(errStatus, rawErrMsg)) {
+          break;
+        }
       }
     }
 
     if (!response || !response.ok) {
       console.error('[Gemini API] Erro retornado pela API do Gemini após cadeia de fallback:', JSON.stringify(data, null, 2));
       const rawErrorMessage = data?.error?.message || 'Erro ao gerar conteúdo no Gemini no servidor externo.';
-      const friendlyError = rawErrorMessage.toLowerCase().includes('high demand')
-        ? 'Os servidores do Google Gemini estão com pico de demanda neste instante. Tente novamente em alguns segundos ou selecione o modelo Gemini 2.5 Flash-Lite.'
-        : rawErrorMessage;
+      const lowerErr = rawErrorMessage.toLowerCase();
+      const friendlyError = lowerErr.includes('high demand')
+        ? 'Os servidores do Google Gemini estão com pico de demanda neste instante. Tente novamente em alguns segundos ou selecione o modelo Gemini 3.5 Flash-Lite.'
+        : isApiKeyAuthError(response?.status, lowerErr)
+          ? `Chave de API do Gemini rejeitada (${rawErrorMessage}). Verifique as variáveis GEMINI_API_KEY / PAUTAS_GEMINI_API_KEY no servidor ou limpe a chave local em "⚙️ API Gemini".`
+          : rawErrorMessage;
       return NextResponse.json({
         error: friendlyError,
         details: data
@@ -231,7 +262,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       text,
       usageMetadata,
-      modelUsed
+      modelUsed,
+      usedServerFallback,
     });
   } catch (error: any) {
     return NextResponse.json({

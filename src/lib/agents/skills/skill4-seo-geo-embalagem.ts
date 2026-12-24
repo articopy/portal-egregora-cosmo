@@ -25,6 +25,7 @@ export async function runSkill4SeoPackaging(params: {
   demandaId?: string | null;
   transcriptText?: string | null;
   extraLinksText?: string | null;
+  extraApiKeys?: string[];
 }): Promise<Skill4ExecutionResult> {
   let rawPautaId = (params.pautaId || "").trim();
   let rawDemandaId = (params.demandaId || "").trim();
@@ -176,6 +177,7 @@ Retorne ESTRITAMENTE JSON válido com todos os campos abaixo:
     forCreator: false, // Uso exclusivo Gestão (permite thumbnail_concept!)
     temperature: 0.7,
     maxOutputTokens: 8192,
+    extraApiKeys: params.extraApiKeys,
   });
 
   return {
