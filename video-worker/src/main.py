@@ -54,16 +54,30 @@ def _prepare_assets(
                 resolved[logo_key] = {**cfg, "path": str(path)}
 
     intro_cfg = assets_cfg.get("intro_video") or {}
-    if intro_cfg.get("enabled") and intro_cfg.get("drive_file_id"):
+    intro_fid = str(intro_cfg.get("drive_file_id") or "").strip()
+    if intro_cfg.get("enabled") and intro_fid:
         dest = assets_dir / "intro.mp4"
-        download_drive_file(drive_service, str(intro_cfg["drive_file_id"]), dest)
+        print(f"[Assets] Baixando vinheta de abertura (drive_file_id={intro_fid})...", flush=True)
+        download_drive_file(drive_service, intro_fid, dest)
+        if not dest.exists() or dest.stat().st_size == 0:
+            raise RuntimeError(f"Vinheta de abertura ({intro_fid}) baixada vazia.")
         resolved["intro_video_path"] = str(dest)
+        print(f"[Assets] Vinheta de abertura pronta: {dest.stat().st_size} bytes.", flush=True)
+    else:
+        print(f"[Assets] Vinheta de abertura desabilitada ou sem drive_file_id (enabled={intro_cfg.get('enabled')}, id='{intro_fid}').", flush=True)
 
     outro_cfg = assets_cfg.get("outro_video") or {}
-    if outro_cfg.get("enabled") and outro_cfg.get("drive_file_id"):
+    outro_fid = str(outro_cfg.get("drive_file_id") or "").strip()
+    if outro_cfg.get("enabled") and outro_fid:
         dest = assets_dir / "outro.mp4"
-        download_drive_file(drive_service, str(outro_cfg["drive_file_id"]), dest)
+        print(f"[Assets] Baixando vinheta de encerramento (drive_file_id={outro_fid})...", flush=True)
+        download_drive_file(drive_service, outro_fid, dest)
+        if not dest.exists() or dest.stat().st_size == 0:
+            raise RuntimeError(f"Vinheta de encerramento ({outro_fid}) baixada vazia.")
         resolved["outro_video_path"] = str(dest)
+        print(f"[Assets] Vinheta de encerramento pronta: {dest.stat().st_size} bytes.", flush=True)
+    else:
+        print(f"[Assets] Vinheta de encerramento desabilitada ou sem drive_file_id (enabled={outro_cfg.get('enabled')}, id='{outro_fid}').", flush=True)
 
     bg_cfg = assets_cfg.get("background_music") or {}
     if bg_cfg.get("enabled") and bg_cfg.get("drive_file_id"):

@@ -203,17 +203,17 @@ def _normalize_video_clip(
         if crop_mode == "keep_original" or is_vertical_source:
             vf = (
                 f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
-                f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p"
+                f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p"
             )
         else:
             vf = (
                 f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
-                f"crop={target_w}:{target_h},fps=30,format=yuv420p"
+                f"crop={target_w}:{target_h},setsar=1,fps=30,format=yuv420p"
             )
     else:
         vf = (
             f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
-            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p"
+            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p"
         )
 
     if has_audio:
@@ -446,17 +446,17 @@ def render_edited_video(
         if crop_mode == "keep_original" or is_vertical:
             base_vf = (
                 f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
-                f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p"
+                f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p"
             )
         else:
             base_vf = (
                 f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
-                f"crop={target_w}:{target_h},fps=30,format=yuv420p"
+                f"crop={target_w}:{target_h},setsar=1,fps=30,format=yuv420p"
             )
     else:
         base_vf = (
             f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
-            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,fps=30,format=yuv420p"
+            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p"
         )
 
     for idx, cut in enumerate(cuts, start=1):
@@ -774,19 +774,38 @@ def render_edited_video(
         body_styled.replace(final_output)
         return final_output
 
-    final_concat_list = work_dir / "concat_final.txt"
-    final_concat_list.write_text(
-        "\n".join(f"file '{str(p).replace(chr(39), '')}'" for p in final_clips) + "\n",
-        encoding="utf-8",
+    # Concatenação via filter_complex `concat` (100% imune a diferenças de timebase, SAR ou metadados entre vinhetas e corpo)
+    concat_inputs: List[str] = []
+    concat_prep: List[str] = []
+    concat_pairs: List[str] = []
+    for idx, clip_p in enumerate(final_clips):
+        clip_meta = probe_video_info(clip_p)
+        print(
+            f"[Renderer] Clipe final #{idx + 1}: {clip_p.name} ({clip_meta.get('duration_sec', 0):.2f}s, {clip_meta.get('width')}x{clip_meta.get('height')}, audio={clip_meta.get('has_audio')})",
+            flush=True,
+        )
+        concat_inputs.extend(["-i", str(clip_p)])
+        concat_prep.append(
+            f"[{idx}:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[cv{idx}];"
+            f"[{idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[ca{idx}]"
+        )
+        concat_pairs.append(f"[cv{idx}][ca{idx}]")
+
+    n_clips = len(final_clips)
+    fc_concat = (
+        ";".join(concat_prep)
+        + f";{''.join(concat_pairs)}concat=n={n_clips}:v=1:a=1[vout][aout]"
     )
     _run_ffmpeg(
         [
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(final_concat_list),
+            *concat_inputs,
+            "-filter_complex",
+            fc_concat,
+            "-map",
+            "[vout]",
+            "-map",
+            "[aout]",
             "-c:v",
             "libx264",
             "-preset",

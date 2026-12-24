@@ -54,7 +54,7 @@ export const LogoOverlayConfigSchema = z.object({
   opacity: z.number().min(0.1).max(1).default(0.95),
   drive_file_id: driveIdField,
   file_name: z.string().max(300).optional().default(""),
-  source_url: z.string().max(200000).optional().default(""),
+  source_url: z.string().max(5_000_000).optional().default(""),
 });
 
 export const ChromakeyOverlaySchema = z.object({
@@ -254,11 +254,39 @@ function safeParseJsonObject(raw: any): Record<string, any> | null {
   return null;
 }
 
+function mergeDriveRefLayer(
+  baseRef: VideoAssetsConfig["intro_video"],
+  globalRef: any,
+  creatorRef: any,
+  overrideRef: any
+) {
+  let acc: Record<string, any> = { ...baseRef };
+  if (globalRef && typeof globalRef === "object" && (globalRef.drive_file_id || globalRef.enabled)) {
+    acc = { ...acc, ...globalRef };
+  }
+  // Um perfil do criador salvo sem vinheta (`enabled: false` + `drive_file_id: ""`) NÃO apaga a vinheta Global
+  if (creatorRef && typeof creatorRef === "object") {
+    const creatorHasId = Boolean(String(creatorRef.drive_file_id || "").trim());
+    if (creatorHasId) {
+      acc = { ...acc, ...creatorRef };
+    }
+  }
+  // Override explícito enviado pelo modal no disparo do job sempre prevalece
+  if (overrideRef && typeof overrideRef === "object") {
+    acc = { ...acc, ...overrideRef };
+  }
+  const parsed = DriveAssetRefSchema.safeParse(acc);
+  return parsed.success ? parsed.data : baseRef;
+}
+
 /**
  * Mescla artefatos na seguinte ordem de prioridade (igual ao Otimizador YouTube):
  * 1. Padrão Global da Cosmo Alma TV (`portal_configs.video_editing_global_assets`)
  * 2. Padrão do Criador (`condominos.perfil_editorial.video_assets` + `perfil_editorial.logo_url`)
  * 3. Overrides pontuais escolhidos no job atual
+ *
+ * Cada bloco é validado isoladamente para que um problema em 1 artefato (ex.: logo grande)
+ * NUNCA zere vinhetas de abertura/encerramento ou avatares.
  */
 export function mergeVideoAssets(params: {
   globalAssetsRaw?: any;
@@ -276,50 +304,65 @@ export function mergeVideoAssets(params: {
       ? perfilObj.logo_url.trim()
       : "";
 
-  const mergedRaw = {
-    cosmo_logo: {
-      ...base.cosmo_logo,
-      ...(globalObj.cosmo_logo || {}),
-      ...(creatorAssetsObj.cosmo_logo || {}),
-      ...(overrideObj.cosmo_logo || {}),
-    },
-    creator_logo: {
-      ...base.creator_logo,
-      ...(globalObj.creator_logo || {}),
-      ...(creatorOtimizadorLogo ? { source_url: creatorOtimizadorLogo, enabled: true } : {}),
-      ...(creatorAssetsObj.creator_logo || {}),
-      ...(overrideObj.creator_logo || {}),
-    },
-    intro_video: {
-      ...base.intro_video,
-      ...(globalObj.intro_video || {}),
-      ...(creatorAssetsObj.intro_video || {}),
-      ...(overrideObj.intro_video || {}),
-    },
-    outro_video: {
-      ...base.outro_video,
-      ...(globalObj.outro_video || {}),
-      ...(creatorAssetsObj.outro_video || {}),
-      ...(overrideObj.outro_video || {}),
-    },
-    chromakey_overlays:
-      Array.isArray(overrideObj.chromakey_overlays)
-        ? overrideObj.chromakey_overlays
-        : Array.isArray(creatorAssetsObj.chromakey_overlays)
-          ? creatorAssetsObj.chromakey_overlays
-          : Array.isArray(globalObj.chromakey_overlays)
-            ? globalObj.chromakey_overlays
-            : base.chromakey_overlays,
-    background_music: {
-      ...base.background_music,
-      ...(globalObj.background_music || {}),
-      ...(creatorAssetsObj.background_music || {}),
-      ...(overrideObj.background_music || {}),
-    },
-  };
+  const cosmoLogoParsed = LogoOverlayConfigSchema.safeParse({
+    ...base.cosmo_logo,
+    ...(globalObj.cosmo_logo || {}),
+    ...(creatorAssetsObj.cosmo_logo || {}),
+    ...(overrideObj.cosmo_logo || {}),
+  });
 
-  const parsed = VideoAssetsConfigSchema.safeParse(mergedRaw);
-  return parsed.success ? parsed.data : base;
+  const creatorLogoParsed = LogoOverlayConfigSchema.safeParse({
+    ...base.creator_logo,
+    ...(globalObj.creator_logo || {}),
+    ...(creatorOtimizadorLogo ? { source_url: creatorOtimizadorLogo, enabled: true } : {}),
+    ...(creatorAssetsObj.creator_logo || {}),
+    ...(overrideObj.creator_logo || {}),
+  });
+
+  const introVideo = mergeDriveRefLayer(
+    base.intro_video,
+    globalObj.intro_video,
+    creatorAssetsObj.intro_video,
+    overrideObj.intro_video
+  );
+
+  const outroVideo = mergeDriveRefLayer(
+    base.outro_video,
+    globalObj.outro_video,
+    creatorAssetsObj.outro_video,
+    overrideObj.outro_video
+  );
+
+  const rawChromakey = Array.isArray(overrideObj.chromakey_overlays)
+    ? overrideObj.chromakey_overlays
+    : Array.isArray(creatorAssetsObj.chromakey_overlays) && creatorAssetsObj.chromakey_overlays.length > 0
+      ? creatorAssetsObj.chromakey_overlays
+      : Array.isArray(globalObj.chromakey_overlays)
+        ? globalObj.chromakey_overlays
+        : base.chromakey_overlays;
+
+  const chromakeyParsed = z.array(ChromakeyOverlaySchema).max(6).safeParse(rawChromakey);
+
+  let bgAcc: Record<string, any> = { ...base.background_music };
+  if (globalObj.background_music?.drive_file_id) {
+    bgAcc = { ...bgAcc, ...globalObj.background_music };
+  }
+  if (creatorAssetsObj.background_music?.drive_file_id) {
+    bgAcc = { ...bgAcc, ...creatorAssetsObj.background_music };
+  }
+  if (overrideObj.background_music && typeof overrideObj.background_music === "object") {
+    bgAcc = { ...bgAcc, ...overrideObj.background_music };
+  }
+  const bgParsed = BackgroundMusicConfigSchema.safeParse(bgAcc);
+
+  return {
+    cosmo_logo: cosmoLogoParsed.success ? cosmoLogoParsed.data : base.cosmo_logo,
+    creator_logo: creatorLogoParsed.success ? creatorLogoParsed.data : base.creator_logo,
+    intro_video: introVideo,
+    outro_video: outroVideo,
+    chromakey_overlays: chromakeyParsed.success ? chromakeyParsed.data : base.chromakey_overlays,
+    background_music: bgParsed.success ? bgParsed.data : base.background_music,
+  };
 }
 
 export function formatVideoJobRow(r: any) {

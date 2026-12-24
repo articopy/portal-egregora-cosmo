@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   BrollDisplayMode,
@@ -149,6 +149,8 @@ export function AiVideoEditModal({ demanda, onClose, onChanged }: AiVideoEditMod
   );
   const [assets, setAssets] = useState<VideoAssetsConfig>(() => getDefaultVideoAssets());
   const [showArtifactsPanel, setShowArtifactsPanel] = useState(false);
+  const assetsInitializedRef = useRef(false);
+  const initialFileSelectedRef = useRef(false);
 
   // Estado do Job ativo / revisão + Storyboard editável no checkpoint
   const [jobId, setJobId] = useState<string | null>(demanda.active_edit_job?.id || null);
@@ -163,6 +165,7 @@ export function AiVideoEditModal({ demanda, onClose, onChanged }: AiVideoEditMod
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Carrega arquivos da pasta VIDEOS + artefatos padrão do criador/canal
+  // (NUNCA sobrescreve artefatos/vinhetas já editados pelo admin após o carregamento inicial)
   const loadDriveAndDefaults = useCallback(async () => {
     if (!demanda.condomino_id) return;
     setLoadingDrive(true);
@@ -181,22 +184,24 @@ export function AiVideoEditModal({ demanda, onClose, onChanged }: AiVideoEditMod
       setVideosFolderName(data.videos_folder_name || "VIDEOS");
       setRawVideos(Array.isArray(data.raw_videos) ? data.raw_videos : []);
       setArtifactFiles(Array.isArray(data.artifact_files) ? data.artifact_files : []);
-      if (data.default_assets) {
+      if (data.default_assets && !assetsInitializedRef.current) {
         setAssets(data.default_assets);
+        assetsInitializedRef.current = true;
       }
       if (data.warning) {
         setDriveWarning(data.warning);
       }
-      if (Array.isArray(data.raw_videos) && data.raw_videos.length > 0 && selectedFiles.length === 0) {
+      if (Array.isArray(data.raw_videos) && data.raw_videos.length > 0 && !initialFileSelectedRef.current) {
         const first = data.raw_videos[0];
         setSelectedFiles([{ id: first.id, name: first.name, size: first.size || null }]);
+        initialFileSelectedRef.current = true;
       }
     } catch (err: any) {
       setDriveWarning(err.message || "Falha de rede ao consultar Google Drive.");
     } finally {
       setLoadingDrive(false);
     }
-  }, [demanda.condomino_id, selectedFiles.length]);
+  }, [demanda.condomino_id]);
 
   useEffect(() => {
     loadDriveAndDefaults();
@@ -928,17 +933,53 @@ export function AiVideoEditModal({ demanda, onClose, onChanged }: AiVideoEditMod
                   <button
                     type="button"
                     onClick={() => setShowArtifactsPanel((v) => !v)}
-                    className="w-full px-4 py-3 flex items-center justify-between bg-[var(--surface-low,#f3f2fe)] text-left"
+                    className="w-full px-4 py-3 flex items-center justify-between bg-[var(--surface-low,#f3f2fe)] text-left gap-3"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-xs font-bold uppercase tracking-wider">
                         🎨 Artefatos do Vídeo (Logos, Abertura, Encerramento, Avatares Fundo Verde)
                       </div>
-                      <div className="text-[11px] opacity-75 mt-0.5">
-                        Configurado igual ao Otimizador YouTube — herda automaticamente a logo oficial do criador.
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px] font-bold">
+                        <span
+                          className={`px-2 py-0.5 rounded-full border ${
+                            assets.intro_video.enabled && assets.intro_video.drive_file_id
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                              : "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30"
+                          }`}
+                        >
+                          {assets.intro_video.enabled && assets.intro_video.drive_file_id
+                            ? `Abertura ✓ ${assets.intro_video.file_name ? `(${assets.intro_video.file_name})` : ""}`
+                            : "Abertura: desligada"}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border ${
+                            assets.outro_video.enabled && assets.outro_video.drive_file_id
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
+                              : "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30"
+                          }`}
+                        >
+                          {assets.outro_video.enabled && assets.outro_video.drive_file_id
+                            ? `Encerramento ✓ ${assets.outro_video.file_name ? `(${assets.outro_video.file_name})` : ""}`
+                            : "Encerramento: desligada"}
+                        </span>
+                        {assets.cosmo_logo.enabled && (
+                          <span className="px-2 py-0.5 rounded-full bg-black/5 border border-[var(--outline-variant,#d8dae8)]">
+                            Logo Cosmo ✓
+                          </span>
+                        )}
+                        {assets.creator_logo.enabled && (
+                          <span className="px-2 py-0.5 rounded-full bg-black/5 border border-[var(--outline-variant,#d8dae8)]">
+                            Logo Criador ✓
+                          </span>
+                        )}
+                        {assets.chromakey_overlays.filter((o) => o.enabled && o.drive_file_id).length > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
+                            {assets.chromakey_overlays.filter((o) => o.enabled && o.drive_file_id).length} Avatar(es) ✓
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-[#0035B9]">
+                    <span className="text-xs font-bold text-[#0035B9] shrink-0">
                       {showArtifactsPanel ? "▲ Recolher" : "▼ Configurar Artefatos"}
                     </span>
                   </button>
@@ -1635,15 +1676,17 @@ export function AiVideoEditModal({ demanda, onClose, onChanged }: AiVideoEditMod
             {viewMode === "config" && (
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || loadingDrive}
                 onClick={handleStartJob}
                 className="px-5 py-2 rounded-xl bg-[#E2B042] text-[#111622] text-xs font-extrabold hover:brightness-95 disabled:opacity-50"
               >
                 {submitting
                   ? "Iniciando..."
-                  : mode === "ia_pre_edicao"
-                    ? "⚡ Iniciar Pré-Edição IA"
-                    : "🤖 Iniciar Edição IA"}
+                  : loadingDrive
+                    ? "Carregando Drive e padrões..."
+                    : mode === "ia_pre_edicao"
+                      ? "⚡ Iniciar Pré-Edição IA"
+                      : "🤖 Iniciar Edição IA"}
               </button>
             )}
           </div>
