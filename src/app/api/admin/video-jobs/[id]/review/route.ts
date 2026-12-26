@@ -38,6 +38,15 @@ export async function POST(
         [user?.email || "admin", nowSql, nowSql, id]
       );
 
+      // Fecha quaisquer jobs antigos pendentes da mesma demanda para nunca reaparecerem como notificação
+      await execute(
+        `UPDATE video_edit_jobs
+         SET status = 'SUPERSEDED', progress_label = 'Substituído por edição aprovada', updated_at = ?
+         WHERE demanda_edicao_id = ? AND id <> ?
+           AND status IN ('AWAITING_REVIEW', 'AWAITING_PLAN_APPROVAL')`,
+        [nowSql, job.demanda_edicao_id, id]
+      ).catch(() => {});
+
       await execute(
         `UPDATE demandas_edicao
          SET status = 'PRONTO_PUBLICACAO',
@@ -74,6 +83,14 @@ export async function POST(
          WHERE id = ?`,
         [note || "Transferido pela Gestão para edição externa/humana.", nowSql, id]
       );
+
+      await execute(
+        `UPDATE video_edit_jobs
+         SET status = 'SUPERSEDED', progress_label = 'Demanda transferida para Editor Humano', updated_at = ?
+         WHERE demanda_edicao_id = ? AND id <> ?
+           AND status IN ('AWAITING_REVIEW', 'AWAITING_PLAN_APPROVAL')`,
+        [nowSql, job.demanda_edicao_id, id]
+      ).catch(() => {});
 
       await execute(
         `UPDATE demandas_edicao

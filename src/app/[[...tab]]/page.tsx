@@ -204,10 +204,18 @@ export default function EgrégoraCMS() {
   const [associatedCreator, setAssociatedCreator] = useState<Condomino | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Fechamentos state
+  // Fechamentos state (AdSense + Loja — Rateio 70/30)
   const [fechamentos, setFechamentos] = useState<any[]>([]);
-  const [closingMonth, setClosingMonth] = useState<string>("2026-06");
-  const [closingAdsense, setClosingAdsense] = useState<string>("5000");
+  const [serverEligibleCount, setServerEligibleCount] = useState<number | null>(null);
+  const [closingMonth, setClosingMonth] = useState<string>(() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [closingAdsense, setClosingAdsense] = useState<string>("");
+  const [closingLoja, setClosingLoja] = useState<string>("0");
+  const [closingObs, setClosingObs] = useState<string>("");
+  const [isAdsenseModalOpen, setIsAdsenseModalOpen] = useState<boolean>(false);
+  const [savingClosing, setSavingClosing] = useState<boolean>(false);
 
   // YouTube Stats State
   const [youtubeStats, setYoutubeStats] = useState<{
@@ -218,7 +226,17 @@ export default function EgrégoraCMS() {
     thumbnail: string;
     isMock: boolean;
     apiError?: string;
+    watchHours365d?: number | null;
+    watchHoursGoal?: number;
+    watchHoursSource?: "youtube_analytics_oauth" | "config_override" | "analytics_cache" | "milestone_confirmed";
+    views365d?: number | null;
+    subscribersGained365d?: number | null;
+    oauthConnected?: boolean;
+    yppTier1Approved?: boolean;
+    yppTier2Approved?: boolean;
+    watchHoursUpdatedAt?: string;
   } | null>(null);
+  const [loadingYoutubeStats, setLoadingYoutubeStats] = useState<boolean>(false);
 
   // Creator Performance Data State
   const [performanceData, setPerformanceData] = useState<any>(null);
@@ -310,12 +328,13 @@ export default function EgrégoraCMS() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creatorSubTab, selectedCreatorId]);
 
-  const fetchYoutubeStats = async () => {
+  const fetchYoutubeStats = async (forceRefresh = false) => {
+    setLoadingYoutubeStats(true);
     try {
-
-      const res = await fetch(`${API_BASE_URL}/api/admin/youtube-stats`, {
-        headers: {
-        }
+      const qs = forceRefresh ? "?refresh=1" : "";
+      const res = await fetch(`${API_BASE_URL}/api/admin/youtube-stats${qs}`, {
+        credentials: "include",
+        cache: "no-store",
       });
       if (res.ok) {
         const data = await res.json();
@@ -335,7 +354,11 @@ export default function EgrégoraCMS() {
           title: "Cosmo Alma TV (Erro Fallback)",
           thumbnail: "",
           isMock: true,
-          apiError: errMsg
+          apiError: errMsg,
+          watchHoursGoal: 4000,
+          yppTier1Approved: true,
+          yppTier2Approved: true,
+          watchHoursSource: "milestone_confirmed",
         });
       }
     } catch (err: any) {
@@ -347,8 +370,14 @@ export default function EgrégoraCMS() {
         title: "Cosmo Alma TV (Erro Fallback)",
         thumbnail: "",
         isMock: true,
-        apiError: err.message || "Erro de rede"
+        apiError: err.message || "Erro de rede",
+        watchHoursGoal: 4000,
+        yppTier1Approved: true,
+        yppTier2Approved: true,
+        watchHoursSource: "milestone_confirmed",
       });
+    } finally {
+      setLoadingYoutubeStats(false);
     }
   };
 
@@ -737,13 +766,20 @@ export default function EgrégoraCMS() {
 
   const fetchFechamentos = async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/fechamentos`, {
-        headers: {
-        }
+      const res = await fetch(`${API_BASE_URL}/api/fechamentos`, {
+        credentials: "include",
+        cache: "no-store",
       });
       if (res.ok) {
         const data = await res.json();
-        setFechamentos(data);
+        if (Array.isArray(data)) {
+          setFechamentos(data);
+        } else {
+          setFechamentos(Array.isArray(data.fechamentos) ? data.fechamentos : []);
+          if (typeof data.current_eligible_count === "number") {
+            setServerEligibleCount(data.current_eligible_count);
+          }
+        }
       }
     } catch (err) {
       console.error("Erro ao carregar fechamentos da API:", err);
@@ -1340,9 +1376,9 @@ export default function EgrégoraCMS() {
         setCurrentUser(user);
         await determineUserRoleAndCreator(user);
         fetchCondominos();
-        fetchYoutubeStats();
+        fetchFechamentos();
         if (user.isAdmin) {
-          fetchFechamentos();
+          fetchYoutubeStats();
           fetchTransacoes();
           fetchHistoricoTrafego();
           fetchAsaasBalance();
@@ -1819,17 +1855,46 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
     }
   };
 
+  const openAdsenseModal = (existing?: any) => {
+    if (existing) {
+      setClosingMonth(existing.mes_referencia);
+      setClosingAdsense(String(existing.receita_bruta_adsense ?? ""));
+      setClosingLoja(String(existing.receita_liquida_loja ?? 0));
+      setClosingObs(existing.observacoes || "");
+    } else {
+      const today = new Date();
+      const curMes = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+      const match = fechamentos.find((f) => f.mes_referencia === curMes);
+      setClosingMonth(curMes);
+      setClosingAdsense(match ? String(match.receita_bruta_adsense ?? "") : "");
+      setClosingLoja(match ? String(match.receita_liquida_loja ?? 0) : "0");
+      setClosingObs(match?.observacoes || "");
+    }
+    setIsAdsenseModalOpen(true);
+  };
+
   const handleRunClosing = async (e: React.FormEvent) => {
     e.preventDefault();
+    const adsenseVal = parseFloat(String(closingAdsense).replace(",", "."));
+    const lojaVal = parseFloat(String(closingLoja || "0").replace(",", ".")) || 0;
+    if (!Number.isFinite(adsenseVal) || adsenseVal < 0) {
+      alert("Informe um valor numérico válido para a Receita Bruta AdSense.");
+      return;
+    }
+
+    setSavingClosing(true);
     try {
       const res = await fetch(`${API_BASE_URL}/api/admin/fechamento`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           mes_referencia: closingMonth,
-          receita_bruta_adsense: parseFloat(closingAdsense)
+          receita_bruta_adsense: adsenseVal,
+          receita_liquida_loja: lojaVal,
+          observacoes: closingObs.trim() || null,
         })
       });
 
@@ -1840,7 +1905,8 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
       }
 
       const result = await res.json();
-      const newLogMsg = `Fechamento ${result.mes_referencia}: Bruto R$ ${result.receita_bruta_adsense.toFixed(2)}, Retido 30% R$ ${result.retencao_adm_30.toFixed(2)}, Fundo 70% R$ ${result.fundo_partilha_70.toFixed(2)}. Cota/Condômino: R$ ${result.valor_por_condomino.toFixed(2)} (${result.qtd_condominos_ativos} elegíveis).`;
+      const actionLabel = result.updated_existing ? "atualizado" : "registrado";
+      const newLogMsg = `Fechamento ${result.mes_referencia} ${actionLabel}: AdSense Bruto R$ ${result.receita_bruta_adsense.toFixed(2)}, Retido 30% R$ ${result.retencao_adm_30.toFixed(2)}, Fundo 70% R$ ${result.fundo_partilha_70.toFixed(2)}. Cota/Condômino: R$ ${result.valor_por_condomino.toFixed(2)} (${result.qtd_condominos_ativos} elegíveis).`;
       
       const newLog = {
         id: "log-closing-" + Date.now(),
@@ -1852,65 +1918,131 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
       setLogs(prev => [newLog, ...prev]);
       localStorage.setItem("egregora_logs", JSON.stringify([newLog, ...logs]));
 
-      await fetchFechamentos();
-      await fetchCondominos();
+      await Promise.all([
+        fetchFechamentos(),
+        fetchCondominos(),
+        userRole === "admin" ? fetchTransacoes() : Promise.resolve(),
+      ]);
+      setIsAdsenseModalOpen(false);
     } catch (err) {
       console.error(err);
       alert("Erro ao executar fechamento financeiro.");
+    } finally {
+      setSavingClosing(false);
     }
   };
 
-  // Financial Split calculation (70/30) based on the latest closed month or manual simulation state
-  const latestFechamento = fechamentos.length > 0 ? fechamentos[0] : null;
-  
-  // Real adsense should start at 0 if no fechamento is done yet
-  const totalAdsense = latestFechamento ? latestFechamento.receita_bruta_adsense : 0;
-  const retencao30 = latestFechamento ? latestFechamento.retencao_adm_30 : totalAdsense * 0.30;
-  const fundoPartilha70 = latestFechamento ? latestFechamento.fundo_partilha_70 : totalAdsense * 0.70;
+  const handleDeleteFechamento = async (id: number, mesReferencia: string) => {
+    if (!confirm(`Deseja realmente excluir o fechamento de AdSense do mês ${mesReferencia}?`)) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/fechamento?id=${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        alert(`Erro ao excluir fechamento: ${errData.detail || "Erro desconhecido"}`);
+        return;
+      }
+      await Promise.all([fetchFechamentos(), fetchTransacoes()]);
+    } catch (err) {
+      console.error(err);
+      alert("Erro ao conectar ao servidor para excluir fechamento.");
+    }
+  };
 
-  // Active / Paid condôminos who are allowed to participate in the split
+  const formatMesLabel = (mesRef?: string | null) => {
+    if (!mesRef || !/^\d{4}-\d{2}$/.test(mesRef)) return mesRef || "—";
+    const [y, m] = mesRef.split("-");
+    const names = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+    const idx = Math.max(0, Math.min(11, parseInt(m, 10) - 1));
+    return `${names[idx]}/${y.slice(2)}`;
+  };
+
+  // Ordenação cronológica garantida (mais recente primeiro para latestFechamento)
+  const fechamentosOrdenados = [...fechamentos].sort((a, b) =>
+    String(b.mes_referencia || "").localeCompare(String(a.mes_referencia || ""))
+  );
+  const latestFechamento = fechamentosOrdenados.length > 0 ? fechamentosOrdenados[0] : null;
+  
+  // Dados reais do fechamento mais recente (AdSense + Loja)
+  const totalAdsense = latestFechamento ? Number(latestFechamento.receita_bruta_adsense || 0) : 0;
+  const totalLojaLiquida = latestFechamento ? Number(latestFechamento.receita_liquida_loja || 0) : 0;
+  const retencao30 = latestFechamento ? Number(latestFechamento.retencao_adm_30 || 0) : totalAdsense * 0.30;
+  const fundoPartilha70 = latestFechamento ? Number(latestFechamento.fundo_partilha_70 || 0) : totalAdsense * 0.70;
+  const lojaPartilha70 = Number((totalLojaLiquida * 0.70).toFixed(2));
+
+  // Condôminos ativos adimplentes elegíveis ao rateio (prioriza contagem do servidor/fechamento)
   const splitEligibleCondominos = condominos.filter(c => c.status_operacional === "ATIVO_ADIMPLENTE");
-  const countEligible = latestFechamento ? latestFechamento.qtd_condominos_ativos : splitEligibleCondominos.length;
-  const valuePerEligible = latestFechamento ? latestFechamento.valor_por_condomino : (countEligible > 0 ? fundoPartilha70 / countEligible : 0);
+  const liveEligibleCount = serverEligibleCount !== null ? serverEligibleCount : splitEligibleCondominos.length;
+  const countEligible = latestFechamento && latestFechamento.qtd_condominos_ativos > 0
+    ? Number(latestFechamento.qtd_condominos_ativos)
+    : liveEligibleCount;
+  const valuePerEligible = latestFechamento
+    ? Number(latestFechamento.valor_por_condomino || 0)
+    : (countEligible > 0 ? fundoPartilha70 / countEligible : 0);
+  const lojaPerEligible = countEligible > 0 ? Number((lojaPartilha70 / countEligible).toFixed(2)) : 0;
+  const totalSharePerEligible = Number((valuePerEligible + lojaPerEligible).toFixed(2));
 
-  // Dynamic Chart points from real fechamentos data
-  const chartFechamentos = [...fechamentos].reverse().slice(-6);
-  const maxAdsenseVal = Math.max(...fechamentos.map(f => f.receita_bruta_adsense), 1000);
-  
-  const getChartPoints = () => {
-    if (chartFechamentos.length === 0) {
-      return {
-        pathD: "M 20 130 L 380 130",
-        fillD: "M 20 130 L 380 130 L 380 150 L 20 150 Z",
-        points: []
-      };
+  // Janela cronológica de 6 meses reais para o Gráfico de Faturamento AdSense
+  const adsenseChartMonths = (() => {
+    const mapByMes = new Map<string, any>();
+    for (const f of fechamentosOrdenados) {
+      if (f.mes_referencia && !mapByMes.has(f.mes_referencia)) {
+        mapByMes.set(f.mes_referencia, f);
+      }
     }
-    if (chartFechamentos.length === 1) {
-      const y = 130 - (chartFechamentos[0].receita_bruta_adsense / maxAdsenseVal) * 100;
-      return {
-        pathD: `M 20 ${y} L 380 ${y}`,
-        fillD: `M 20 ${y} L 380 ${y} L 380 150 L 20 150 Z`,
-        points: [
-          { x: 20, y, val: chartFechamentos[0].receita_bruta_adsense },
-          { x: 380, y, val: chartFechamentos[0].receita_bruta_adsense }
-        ]
-      };
-    }
-    const pts = chartFechamentos.map((f, i) => {
-      const x = 20 + i * (360 / (chartFechamentos.length - 1));
-      const y = 130 - (f.receita_bruta_adsense / maxAdsenseVal) * 100;
-      return { x, y, val: f.receita_bruta_adsense, label: f.mes_referencia };
-    });
-    
-    let pathD = `M ${pts[0].x} ${pts[0].y}`;
-    for (let i = 1; i < pts.length; i++) {
-      pathD += ` L ${pts[i].x} ${pts[i].y}`;
-    }
-    const fillD = `${pathD} L ${pts[pts.length - 1].x} 150 L ${pts[0].x} 150 Z`;
-    return { pathD, fillD, points: pts };
-  };
 
-  const chartData = getChartPoints();
+    const now = new Date();
+    let anchorYear = now.getFullYear();
+    let anchorMonth = now.getMonth(); // 0-indexed
+    if (latestFechamento?.mes_referencia && /^\d{4}-\d{2}$/.test(latestFechamento.mes_referencia)) {
+      const [ly, lm] = latestFechamento.mes_referencia.split("-").map(Number);
+      const latestDateVal = ly * 12 + (lm - 1);
+      const nowDateVal = anchorYear * 12 + anchorMonth;
+      if (latestDateVal > nowDateVal) {
+        anchorYear = ly;
+        anchorMonth = lm - 1;
+      }
+    }
+
+    const months: Array<{
+      mesKey: string;
+      label: string;
+      bruto: number;
+      partilha70: number;
+      retencao30: number;
+      cotaCriador: number;
+      qtdAtivos: number;
+      lojaLiquida: number;
+      hasRecord: boolean;
+      record: any | null;
+    }> = [];
+
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(anchorYear, anchorMonth - i, 1);
+      const mesKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const rec = mapByMes.get(mesKey) || null;
+      months.push({
+        mesKey,
+        label: formatMesLabel(mesKey),
+        bruto: rec ? Number(rec.receita_bruta_adsense || 0) : 0,
+        partilha70: rec ? Number(rec.fundo_partilha_70 || 0) : 0,
+        retencao30: rec ? Number(rec.retencao_adm_30 || 0) : 0,
+        cotaCriador: rec ? Number(rec.valor_por_condomino || 0) : 0,
+        qtdAtivos: rec ? Number(rec.qtd_condominos_ativos || 0) : liveEligibleCount,
+        lojaLiquida: rec ? Number(rec.receita_liquida_loja || 0) : 0,
+        hasRecord: Boolean(rec),
+        record: rec,
+      });
+    }
+    return months;
+  })();
+
+  const hasAnyRealAdsense = adsenseChartMonths.some((m) => m.hasRecord && m.bruto > 0);
+  const acumuladoAdsense6m = adsenseChartMonths.reduce((acc, m) => acc + m.bruto, 0);
+  const acumuladoPartilha6m = adsenseChartMonths.reduce((acc, m) => acc + m.partilha70, 0);
+  const acumuladoRetencao6m = adsenseChartMonths.reduce((acc, m) => acc + m.retencao30, 0);
 
   return (
     <div className={`min-h-screen bg-surface text-on-surface flex font-sans ${currentUser ? 'flex-col md:flex-row' : 'flex-col'}`}>
@@ -2577,14 +2709,16 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </button>
                 <button
                   type="button"
+                  disabled={loadingYoutubeStats}
                   onClick={() => {
-                    fetchYoutubeStats();
+                    fetchYoutubeStats(true);
                     fetchCondominos();
+                    fetchFechamentos();
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cta hover:bg-cta-hover text-on-cta text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cta hover:bg-cta-hover text-on-cta text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-2xs disabled:opacity-60"
                 >
                   <span className="material-symbols-outlined text-[17px]" aria-hidden="true">sync</span>
-                  <span>Atualizar dados</span>
+                  <span>{loadingYoutubeStats ? "Atualizando..." : "Atualizar dados"}</span>
                 </button>
               </div>
             </header>
@@ -2641,7 +2775,11 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
                     R$ {totalAdsense.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <span className="text-xs text-on-surface-variant block mt-1">Soma de todos os canais</span>
+                  <span className="text-xs text-on-surface-variant block mt-1">
+                    {latestFechamento
+                      ? `Ref: ${formatMesLabel(latestFechamento.mes_referencia)} • Acum. 6m: R$ ${acumuladoAdsense6m.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                      : "Canal monetizado • Aguardando 1º registro"}
+                  </span>
                 </div>
               </article>
 
@@ -2654,7 +2792,11 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
                     R$ {retencao30.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <span className="text-xs text-on-surface-variant block mt-1">Reserva operacional do portal</span>
+                  <span className="text-xs text-on-surface-variant block mt-1">
+                    {latestFechamento
+                      ? `Retenção ADM • Ref: ${formatMesLabel(latestFechamento.mes_referencia)}`
+                      : "Reserva operacional do portal"}
+                  </span>
                 </div>
               </article>
 
@@ -2665,9 +2807,13 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </div>
                 <div>
                   <span className="font-display text-2xl font-semibold text-on-surface tabular-nums block">
-                    R$ {fundoPartilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    R$ {(fundoPartilha70 + lojaPartilha70).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <span className="text-xs text-on-surface-variant block mt-1">Distribuição proporcional</span>
+                  <span className="text-xs text-on-surface-variant block mt-1">
+                    {lojaPartilha70 > 0
+                      ? `AdSense R$ ${fundoPartilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} + Loja R$ ${lojaPartilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                      : "Distribuição proporcional do rateio"}
+                  </span>
                 </div>
               </article>
 
@@ -2678,22 +2824,57 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </div>
                 <div>
                   <span className="font-display text-2xl font-semibold text-success tabular-nums block">
-                    R$ {valuePerEligible.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    R$ {totalSharePerEligible.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
-                  <span className="text-xs text-on-surface-variant block mt-1">Dividido por {countEligible} ativos adimplentes</span>
+                  <span className="text-xs text-on-surface-variant block mt-1">
+                    Dividido por {countEligible} ativos adimplentes
+                  </span>
                 </div>
               </article>
             </div>
 
-            {/* YouTube Channel Stats & Monetization Countdown */}
+            {/* YouTube Channel Stats & Monetization YPP (4.000h Alcançada) */}
+            {(() => {
+              const watchGoal = youtubeStats?.watchHoursGoal || 4000;
+              const liveHours =
+                typeof youtubeStats?.watchHours365d === "number"
+                  ? youtubeStats.watchHours365d
+                  : null;
+              const tier2Reached =
+                youtubeStats?.yppTier2Approved !== false ||
+                (liveHours !== null && liveHours >= watchGoal);
+              const displayedHours =
+                liveHours !== null && liveHours >= watchGoal
+                  ? `${Math.round(liveHours).toLocaleString("pt-BR")}h`
+                  : tier2Reached
+                    ? "4.000h+"
+                    : liveHours !== null
+                      ? `${Math.round(liveHours).toLocaleString("pt-BR")}h`
+                      : "4.000h+";
+              const hoursPct =
+                tier2Reached
+                  ? 100
+                  : liveHours !== null
+                    ? Math.min(100, Math.round((liveHours / watchGoal) * 100))
+                    : 100;
+              const sourceLabel =
+                youtubeStats?.watchHoursSource === "youtube_analytics_oauth"
+                  ? "YouTube Analytics 12m (OAuth ao vivo)"
+                  : youtubeStats?.watchHoursSource === "config_override"
+                    ? "Horas configuradas pela Gestão"
+                    : youtubeStats?.watchHoursSource === "analytics_cache"
+                      ? "Cache YouTube Analytics + Meta 4.000h confirmada"
+                      : "Meta 4.000h confirmada oficialmente no YPP";
+
+              return (
             <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow space-y-4">
-              <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800 pb-3">
+              <div className="flex flex-wrap justify-between items-center gap-3 border-b border-gray-200 dark:border-gray-800 pb-3">
                 <div>
                   <h3 className="text-sm font-bold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
                     Métricas em Tempo Real do Canal (Cosmo Alma TV)
                   </h3>
                   <p className="text-[10px] text-slate-600 dark:text-gray-400 font-medium">
-                    Sincronizado via YouTube API v3 • ID: {portalConfigs.youtube_channel_id}
+                    Sincronizado via YouTube Data API v3 &amp; Analytics • ID: {portalConfigs.youtube_channel_id}
                   </p>
                   {youtubeStats?.apiError && (
                     <span className="inline-block mt-1 text-[10px] text-red-700 dark:text-red-400 bg-red-100 dark:bg-red-950/30 border border-red-300 dark:border-red-500/30 px-2 py-1 rounded-md max-w-md font-semibold">
@@ -2702,64 +2883,73 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                   )}
                 </div>
                 <button
-                  onClick={fetchYoutubeStats}
-                  className="px-3 py-1.5 border border-purple-300 dark:border-purple-500/30 bg-purple-50 hover:bg-purple-100 dark:bg-transparent dark:hover:bg-purple-950/20 text-purple-900 dark:text-purple-300 text-[10px] font-bold rounded-lg uppercase transition-all cursor-pointer shadow-sm"
+                  type="button"
+                  disabled={loadingYoutubeStats}
+                  onClick={() => fetchYoutubeStats(true)}
+                  className="px-3 py-1.5 border border-purple-300 dark:border-purple-500/30 bg-purple-50 hover:bg-purple-100 dark:bg-transparent dark:hover:bg-purple-950/20 text-purple-900 dark:text-purple-300 text-[10px] font-bold rounded-lg uppercase transition-all cursor-pointer shadow-sm disabled:opacity-60"
                 >
-                  🔄 Atualizar Dados
+                  {loadingYoutubeStats ? "⏳ Atualizando..." : "🔄 Atualizar Dados"}
                 </button>
               </div>
 
               {youtubeStats ? (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {/* Stats counters */}
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
-                        <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Inscritos</span>
-                        <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-                          {youtubeStats.subscriberCount.toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
-                        <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Visualizações</span>
-                        <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-                          {youtubeStats.viewCount.toLocaleString()}
-                        </span>
-                      </div>
+                  <div className="grid grid-cols-2 gap-3 content-start">
+                    <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Inscritos</span>
+                      <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+                        {youtubeStats.subscriberCount.toLocaleString("pt-BR")}
+                      </span>
+                    </div>
+                    <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Visualizações</span>
+                      <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
+                        {youtubeStats.viewCount.toLocaleString("pt-BR")}
+                      </span>
                     </div>
                     <div className="bg-slate-50 dark:bg-[#111622] p-3 rounded-lg border border-slate-200 dark:border-gray-850 shadow-sm">
                       <span className="text-[9px] uppercase tracking-wider text-slate-600 dark:text-gray-400 block mb-0.5 font-bold">Vídeos Postados</span>
                       <span className="text-xl font-extrabold text-slate-900 dark:text-white font-mono">
-                        {youtubeStats.videoCount.toLocaleString()}
+                        {youtubeStats.videoCount.toLocaleString("pt-BR")}
+                      </span>
+                    </div>
+                    <div className="bg-emerald-50/70 dark:bg-emerald-950/25 p-3 rounded-lg border border-emerald-300 dark:border-emerald-500/40 shadow-sm">
+                      <span className="text-[9px] uppercase tracking-wider text-emerald-800 dark:text-emerald-300 block mb-0.5 font-bold">Horas Públicas (12m)</span>
+                      <span className="text-xl font-extrabold text-emerald-800 dark:text-emerald-400 font-mono">
+                        {displayedHours}
+                      </span>
+                      <span className="block text-[9px] text-emerald-700 dark:text-emerald-300/80 font-semibold mt-0.5">
+                        Meta 4.000h ✅
                       </span>
                     </div>
                   </div>
 
-                  {/* Countdown Progress Card */}
-                  <div className="md:col-span-2 bg-slate-100/70 dark:bg-[#111622] p-4 rounded-lg border border-slate-300 dark:border-purple-500/20 space-y-4 flex flex-col justify-between shadow-sm">
+                  {/* Monetization YPP Progress Card */}
+                  <div className="md:col-span-2 bg-slate-100/70 dark:bg-[#111622] p-4 rounded-lg border border-emerald-300/80 dark:border-emerald-500/30 space-y-4 flex flex-col justify-between shadow-sm">
                     <div>
-                      <div className="flex justify-between items-center border-b border-gray-200 dark:border-gray-800/60 pb-2 mb-3">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap justify-between items-center gap-2 border-b border-gray-200 dark:border-gray-800/60 pb-2 mb-3">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[11px] uppercase font-bold text-amber-800 dark:text-[#E2B042]">Jornada de Monetização (YPP)</span>
                           <span className="text-[9px] bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-400 dark:border-emerald-500/40 px-2 py-0.5 rounded-full font-bold flex items-center gap-1.5 shadow-sm">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 animate-ping"></span>
-                            🎉 Inscrição YPP Aprovada (3.000h+)
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400"></span>
+                            🎉 Monetização Completa Ativa (4.000h+ Alcançadas)
                           </span>
                         </div>
-                        <span className="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/40 px-2 py-0.5 rounded font-mono font-bold">
-                          Requisitos Google YPP
+                        <span className="text-[10px] bg-emerald-100/80 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40 px-2 py-0.5 rounded font-mono font-bold">
+                          AdSense Liberado
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {/* Tier 1: Apoio de Fãs (Acesso Antecipado - APROVADO) */}
+                        {/* Tier 1: Apoio de Fãs (APROVADO) */}
                         <div className="bg-white dark:bg-[#161B29] p-3.5 rounded-lg border border-emerald-300 dark:border-emerald-500/30 space-y-2.5 relative overflow-hidden shadow-sm">
                           <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-full blur-xl pointer-events-none"></div>
                           <div className="flex justify-between items-center">
                             <div className="flex items-center gap-1.5">
                               <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-400 uppercase">1. Apoio de Fãs</span>
                               <span className="text-[8px] bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-600/40 px-1.5 py-0.2 rounded font-bold uppercase">
-                                Ativo & Aprovado
+                                Ativo &amp; Aprovado
                               </span>
                             </div>
                             <span className="text-[9px] font-mono text-emerald-800 dark:text-emerald-400 font-extrabold">
@@ -2768,103 +2958,91 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                           </div>
                           
                           <div className="space-y-2 text-[11px]">
-                            {/* Subs requirement */}
                             <div className="space-y-1">
                               <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
-                                <span>Inscritos: {youtubeStats.subscriberCount}/500</span>
-                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado ({youtubeStats.subscriberCount})</span>
+                                <span>Inscritos: {youtubeStats.subscriberCount.toLocaleString("pt-BR")}/500</span>
+                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado</span>
                               </div>
                               <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className="bg-emerald-600 dark:bg-emerald-500 h-1.5 rounded-full transition-all"
-                                  style={{ width: "100%" }}
-                                ></div>
+                                <div className="bg-emerald-600 dark:bg-emerald-500 h-1.5 rounded-full" style={{ width: "100%" }} />
                               </div>
                             </div>
 
-                            {/* Videos requirement */}
                             <div className="space-y-1">
                               <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
                                 <span>Vídeos públicos (90 dias): {youtubeStats.videoCount}/3</span>
-                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado ({youtubeStats.videoCount})</span>
+                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado</span>
                               </div>
                               <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className="bg-emerald-600 dark:bg-emerald-500 h-1.5 rounded-full transition-all"
-                                  style={{ width: "100%" }}
-                                ></div>
+                                <div className="bg-emerald-600 dark:bg-emerald-500 h-1.5 rounded-full" style={{ width: "100%" }} />
                               </div>
                             </div>
 
-                            {/* Engagement requirement */}
                             <div className="text-[10px] text-slate-600 dark:text-gray-400 border-t border-gray-200 dark:border-gray-800 pt-1.5 space-y-1.5">
-                              <span className="block font-bold text-slate-800 dark:text-gray-200">Requisito de Horas Públicas:</span>
                               <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/30 rounded p-1.5 text-[9px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between font-semibold">
-                                <div className="flex items-center gap-1.5">
-                                  <span>✨</span>
-                                  <span>&gt; 3.000 horas alcançadas</span>
-                                </div>
-                                <span className="font-bold text-emerald-800 dark:text-emerald-400">YPP Aprovado</span>
+                                <span>✨ 3.000 horas superadas</span>
+                                <span className="font-bold text-emerald-800 dark:text-emerald-400">YPP Nível 1 ✅</span>
                               </div>
                               <p className="text-[8.5px] text-slate-600 dark:text-gray-400 leading-tight">
-                                Recursos liberados: Clubes de Canais (Membros), Super Chats, Stickers, Valeu Demais e Shopping.
+                                Recursos ativos: Clubes de Canais (Membros), Super Chats, Stickers, Valeu Demais e Shopping.
                               </p>
                             </div>
                           </div>
                         </div>
 
-                        {/* Tier 2: Receita de Anúncios (Parceria Completa) */}
-                        <div className="bg-white dark:bg-[#161B29] p-3.5 rounded-lg border border-purple-300 dark:border-purple-500/30 space-y-2.5 relative overflow-hidden shadow-sm">
+                        {/* Tier 2: Receita de Anúncios (4.000h ALCANÇADA!) */}
+                        <div className="bg-white dark:bg-[#161B29] p-3.5 rounded-lg border border-emerald-400 dark:border-emerald-500/40 space-y-2.5 relative overflow-hidden shadow-sm">
+                          <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/8 rounded-full blur-xl pointer-events-none"></div>
                           <div className="flex justify-between items-center">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-bold text-purple-900 dark:text-gray-200 uppercase">2. Receitas de Anúncios</span>
-                              <span className="text-[8px] bg-purple-100 text-purple-900 border border-purple-300 dark:bg-purple-900/60 dark:text-purple-300 dark:border-purple-600/40 px-1.5 py-0.2 rounded font-bold uppercase">
-                                Reta Final
+                              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-400 uppercase">2. Receitas de Anúncios</span>
+                              <span className="text-[8px] bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-600/40 px-1.5 py-0.2 rounded font-bold uppercase">
+                                Meta Batida
                               </span>
                             </div>
-                            <span className="text-[9px] font-mono text-amber-800 dark:text-[#E2B042] font-extrabold">
-                              {Math.min(100, Math.round(((youtubeStats.subscriberCount >= 1000 ? 1 : youtubeStats.subscriberCount / 1000) * 0.5 + 0.75 * 0.5) * 100))}%
+                            <span className="text-[9px] font-mono text-emerald-800 dark:text-emerald-400 font-extrabold">
+                              {hoursPct}% ✅
                             </span>
                           </div>
                           
                           <div className="space-y-2 text-[11px]">
-                            {/* Subs requirement */}
                             <div className="space-y-1">
                               <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
-                                <span>Inscritos: {youtubeStats.subscriberCount}/1.000</span>
-                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado ({youtubeStats.subscriberCount})</span>
+                                <span>Inscritos: {youtubeStats.subscriberCount.toLocaleString("pt-BR")}/1.000</span>
+                                <span className="text-emerald-800 dark:text-emerald-400 font-bold">✅ Superado</span>
                               </div>
                               <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className="bg-gradient-to-r from-purple-500 to-emerald-500 h-1.5 rounded-full transition-all"
-                                  style={{ width: "100%" }}
-                                ></div>
+                                <div className="bg-emerald-600 dark:bg-emerald-500 h-1.5 rounded-full" style={{ width: "100%" }} />
                               </div>
                             </div>
 
-                            {/* Engagement requirement */}
                             <div className="text-[10px] text-slate-600 dark:text-gray-400 border-t border-gray-200 dark:border-gray-800 pt-1.5 space-y-1.5">
                               <div className="flex justify-between text-[10px] text-slate-700 dark:text-gray-300 font-medium">
-                                <span>Horas públicas (12 meses): &gt; 3.000 / 4.000h</span>
-                                <span className="text-amber-800 dark:text-[#E2B042] font-mono font-bold">75%+</span>
+                                <span>Horas públicas (12 meses): {displayedHours} / 4.000h</span>
+                                <span className="text-emerald-800 dark:text-emerald-400 font-mono font-bold">
+                                  {liveHours !== null && liveHours >= watchGoal
+                                    ? `${Math.round((liveHours / watchGoal) * 100)}% ✅`
+                                    : "100% ✅"}
+                                </span>
                               </div>
                               <div className="w-full bg-slate-200 dark:bg-gray-800 rounded-full h-1.5 overflow-hidden">
                                 <div
-                                  className="bg-gradient-to-r from-purple-600 to-amber-500 h-1.5 rounded-full transition-all"
-                                  style={{ width: "75%" }}
-                                ></div>
+                                  className="bg-gradient-to-r from-emerald-500 to-[#E2B042] h-1.5 rounded-full transition-all"
+                                  style={{ width: `${hoursPct}%` }}
+                                />
                               </div>
-                              <p className="text-[8.5px] text-slate-600 dark:text-gray-400 leading-tight pt-0.5">
-                                Faltando menos de 1.000 horas para liberação dos anúncios do AdSense nos vídeos longos e Shorts.
-                              </p>
+                              <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/30 rounded p-1.5 text-[9px] text-emerald-900 dark:text-emerald-300 flex items-center justify-between font-semibold">
+                                <span>💰 AdSense em Vídeos Longos &amp; Shorts</span>
+                                <span className="font-bold text-emerald-800 dark:text-emerald-400">Liberado</span>
+                              </div>
                             </div>
                           </div>
                         </div>
                       </div>
                     </div>
                     <div className="text-[9.5px] text-slate-600 dark:text-gray-400 font-medium italic pt-2 border-t border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row justify-between gap-1">
-                      <span>* Status Oficial: Inscrição aceita no YPP (Nível 1 - Apoio de Fãs ativo com 3.000h+).</span>
-                      <span className="text-gray-500">Próximo marco: 4.000 horas públicas para liberação completa dos anúncios do AdSense.</span>
+                      <span>* Status Oficial: Meta de 4.000 horas alcançada — Monetização Completa (YPP + AdSense) ativa para rateio 70/30.</span>
+                      <span className="text-slate-500 dark:text-gray-500 font-mono not-italic">{sourceLabel}</span>
                     </div>
                   </div>
                 </div>
@@ -2874,79 +3052,183 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                 </div>
               )}
             </div>
+              );
+            })()}
 
-            {/* SVG Charts Section */}
+            {/* Charts Section */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Chart 1: AdSense Revenue */}
-              <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl mystic-glow space-y-3 relative overflow-hidden">
-                <div className="flex justify-between items-center">
-                  <h4 className="text-sm font-bold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
-                    Histórico Faturamento AdSense
-                  </h4>
-                  <span className="text-[10px] text-slate-700 dark:text-gray-400 font-bold font-mono">Últimos 6 meses</span>
+              {/* Chart 1: AdSense Revenue (Real Data + Split 70/30 Stacked Bars + Quick Register) */}
+              <div className="bg-surface-card border border-outline-variant p-6 rounded-xl space-y-4 relative overflow-hidden">
+                <div className="flex flex-wrap justify-between items-start gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-sm font-bold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
+                        Faturamento AdSense Real
+                      </h4>
+                      <span className="text-[9px] bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700/50 px-1.5 py-0.5 rounded font-mono font-bold">
+                        4.000h+ • Split 70/30
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-on-surface-variant mt-0.5">
+                      Clique em uma barra para editar o mês ou registre um novo fechamento mensal.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAdsenseModal()}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#E2B042] hover:bg-[#D69E2E] text-slate-950 text-[11px] font-bold transition-colors cursor-pointer shadow-2xs shrink-0"
+                  >
+                    <span>＋</span>
+                    <span>Registrar AdSense</span>
+                  </button>
                 </div>
-                
-                <div className="h-44 w-full flex items-center justify-center relative pt-4">
-                  {/* Background Grid lines */}
-                  <svg className="absolute inset-0 w-full h-full" viewBox="0 0 400 150">
-                    <line x1="0" y1="20" x2="400" y2="20" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
-                    <line x1="0" y1="60" x2="400" y2="60" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
-                    <line x1="0" y1="100" x2="400" y2="100" stroke="rgba(255,255,255,0.05)" strokeDasharray="3" />
-                  </svg>
 
-                  {fechamentos.length > 0 && fechamentos.some(f => f.receita_bruta_adsense > 0) ? (
-                    <svg className="w-full h-full relative z-10" viewBox="0 0 400 150">
-                      {/* Graph Line */}
-                      <path
-                        d={chartData.pathD}
-                        fill="none"
-                        stroke="#E2B042"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                      />
-                      {/* Glow effect under the line */}
-                      <path
-                        d={chartData.fillD}
-                        fill="url(#adsenseGlow)"
-                        opacity="0.1"
-                      />
-                      {/* Dots at data points */}
-                      {chartData.points.map((pt: any, idx: number) => (
-                        <circle key={idx} cx={pt.x} cy={pt.y} r="4" fill="#E2B042" />
-                      ))}
-                      {/* Define Gradient */}
-                      <defs>
-                        <linearGradient id="adsenseGlow" x1="0%" y1="0%" x2="0%" y2="100%">
-                          <stop offset="0%" stopColor="#E2B042" />
-                          <stop offset="100%" stopColor="transparent" />
-                        </linearGradient>
-                      </defs>
+                <div className="h-48 w-full flex items-center justify-center relative pt-2">
+                  {hasAnyRealAdsense ? (
+                    <svg className="w-full h-full relative z-10" viewBox="0 0 420 165" role="img" aria-label="Gráfico de Faturamento AdSense dos últimos 6 meses">
+                      {/* Horizontal grid lines */}
+                      <line x1="16" y1="22" x2="404" y2="22" stroke="currentColor" strokeOpacity="0.1" strokeDasharray="3" />
+                      <line x1="16" y1="62" x2="404" y2="62" stroke="currentColor" strokeOpacity="0.1" strokeDasharray="3" />
+                      <line x1="16" y1="102" x2="404" y2="102" stroke="currentColor" strokeOpacity="0.1" strokeDasharray="3" />
+                      <line x1="16" y1="142" x2="404" y2="142" stroke="currentColor" strokeOpacity="0.2" />
+
+                      {(() => {
+                        const maxVal = Math.max(...adsenseChartMonths.map((m) => m.bruto), 100);
+                        const barWidth = 36;
+                        const spacing = (420 - 44) / adsenseChartMonths.length;
+                        return adsenseChartMonths.map((m, idx) => {
+                          const x = 28 + idx * spacing;
+                          const totalH = m.bruto > 0 ? Math.max(10, (m.bruto / maxVal) * 108) : 3;
+                          const partilhaH = m.bruto > 0 ? totalH * 0.7 : 0;
+                          const admH = m.bruto > 0 ? totalH * 0.3 : 0;
+                          const yTop = 142 - totalH;
+                          const yPartilha = 142 - partilhaH;
+
+                          return (
+                            <g
+                              key={m.mesKey}
+                              className="cursor-pointer group"
+                              onClick={() =>
+                                openAdsenseModal(
+                                  m.record || {
+                                    mes_referencia: m.mesKey,
+                                    receita_bruta_adsense: "",
+                                    receita_liquida_loja: 0,
+                                    observacoes: "",
+                                  }
+                                )
+                              }
+                            >
+                              <title>
+                                {`${m.label}: Bruto R$ ${m.bruto.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} | 70% Criadores: R$ ${m.partilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} | 30% ADM: R$ ${m.retencao30.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} | Cota/Criador: R$ ${m.cotaCriador.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`}
+                              </title>
+                              {/* Área clicável de fundo */}
+                              <rect x={x - 6} y={14} width={barWidth + 12} height={144} rx={6} fill="transparent" />
+
+                              {m.bruto > 0 ? (
+                                <>
+                                  {/* 30% Retenção ADM (Topo) */}
+                                  <rect
+                                    x={x}
+                                    y={yTop}
+                                    width={barWidth}
+                                    height={Math.max(3, admH)}
+                                    rx={4}
+                                    fill="#3B82F6"
+                                    className="transition-opacity group-hover:opacity-85"
+                                  />
+                                  {/* 70% Fundo de Partilha (Base Ouro) */}
+                                  <rect
+                                    x={x}
+                                    y={yPartilha}
+                                    width={barWidth}
+                                    height={Math.max(4, partilhaH)}
+                                    rx={3}
+                                    fill="#E2B042"
+                                    className="transition-opacity group-hover:opacity-85"
+                                  />
+                                  {/* Valor Total acima da barra */}
+                                  <text
+                                    x={x + barWidth / 2}
+                                    y={Math.max(13, yTop - 5)}
+                                    textAnchor="middle"
+                                    fill="currentColor"
+                                    fontSize="9.5"
+                                    fontFamily="monospace"
+                                    fontWeight="bold"
+                                  >
+                                    R${m.bruto >= 1000 ? `${(m.bruto / 1000).toFixed(1)}k` : m.bruto.toFixed(0)}
+                                  </text>
+                                </>
+                              ) : (
+                                <rect
+                                  x={x}
+                                  y={138}
+                                  width={barWidth}
+                                  height={4}
+                                  rx={2}
+                                  fill="currentColor"
+                                  opacity="0.18"
+                                />
+                              )}
+
+                              {/* Rótulo do mês */}
+                              <text
+                                x={x + barWidth / 2}
+                                y={157}
+                                textAnchor="middle"
+                                fill="currentColor"
+                                opacity={m.bruto > 0 ? "0.9" : "0.5"}
+                                fontSize="9.5"
+                                fontFamily="monospace"
+                                fontWeight={m.bruto > 0 ? "bold" : "normal"}
+                              >
+                                {m.label}
+                              </text>
+                            </g>
+                          );
+                        });
+                      })()}
                     </svg>
                   ) : (
-                    <div className="relative z-10 flex flex-col items-center justify-center text-center space-y-2 p-4 bg-[#111622]/85 border border-purple-500/10 rounded-lg backdrop-blur-sm mx-auto max-w-[280px] shadow-[0_0_20px_rgba(123,31,162,0.1)]">
-                      <div className="w-8 h-8 rounded-full bg-emerald-950/50 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                        ✨
+                    <div className="relative z-10 flex flex-col items-center justify-center text-center space-y-2.5 p-5 bg-surface-low border border-emerald-500/30 rounded-xl mx-auto max-w-[330px]">
+                      <div className="w-9 h-9 rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400 text-base">
+                        💰
                       </div>
                       <div>
-                        <h5 className="text-[11px] font-bold text-gray-200 uppercase">YPP Nível 1 Desbloqueado</h5>
-                        <p className="text-[9px] text-gray-400 mt-1 leading-relaxed">
-                          Canal aceito no Programa de Parcerias (3.000h+). O faturamento de anúncios AdSense será registrado assim que atingir a meta de 4.000 horas.
+                        <h5 className="text-xs font-bold text-on-surface uppercase">
+                          Canal Monetizado (4.000h+ Alcançadas)
+                        </h5>
+                        <p className="text-[11px] text-on-surface-variant mt-1 leading-relaxed">
+                          O AdSense está ativo! Registre o faturamento real do mês para atualizar o gráfico e liberar o rateio 70/30 no painel dos criadores.
                         </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => openAdsenseModal()}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#E2B042] hover:bg-[#D69E2E] text-slate-950 font-bold text-[11px] uppercase tracking-wider cursor-pointer transition-colors"
+                      >
+                        ＋ Registrar 1º Faturamento AdSense
+                      </button>
                     </div>
                   )}
                 </div>
 
-                <div className="flex justify-between text-[9px] text-slate-700 dark:text-gray-400 font-mono font-bold">
-                  {fechamentos.length > 0 && fechamentos.some(f => f.receita_bruta_adsense > 0) ? (
-                    chartData.points.map((pt: any, idx: number) => (
-                      <span key={idx} className="font-semibold">{pt.label} (R$ {pt.val.toLocaleString()})</span>
-                    ))
-                  ) : (
-                    <span className="w-full text-center text-[10px] text-slate-600 dark:text-gray-500 font-medium">
-                      Nenhum fechamento faturado de AdSense registrado ainda (Aguardando liberação de anúncios a 4.000h)
+                {/* Legenda & Resumo Real 6 meses */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant text-[10px]">
+                  <div className="flex items-center gap-3 text-on-surface-variant font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-[#E2B042] inline-block" />
+                      <span>70% Criadores (R$ {acumuladoPartilha6m.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})</span>
                     </span>
-                  )}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-xs bg-[#3B82F6] inline-block" />
+                      <span>30% ADM (R$ {acumuladoRetencao6m.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})</span>
+                    </span>
+                  </div>
+                  <span className="font-mono font-bold text-on-surface">
+                    Total 6m: R$ {acumuladoAdsense6m.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                  </span>
                 </div>
               </div>
 
@@ -3098,7 +3380,7 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                         <th className="pb-3 px-2 font-semibold">Status Operacional</th>
                         <th className="pb-3 px-2 font-semibold">Vigência Contrato (6m)</th>
                         <th className="pb-3 px-2 font-semibold text-center">Vídeos/Sem.</th>
-                        <th className="pb-3 px-2 font-semibold text-right">AdSense Bruto</th>
+                        <th className="pb-3 px-2 font-semibold text-right">Cota Rateio (70%)</th>
                         <th className="pb-3 pl-2 font-semibold text-center">Ações</th>
                       </tr>
                     </thead>
@@ -3175,8 +3457,22 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
                                 {c.videos_entregues_esta_semana} / 3
                               </span>
                             </td>
-                            <td className="py-3.5 px-2 text-right font-semibold font-mono tabular-nums text-on-surface">
-                              R$ {c.receita_adsense_gerada.toFixed(2)}
+                            <td className="py-3.5 px-2 text-right font-semibold font-mono tabular-nums">
+                              {c.status_operacional === "ATIVO_ADIMPLENTE" ? (
+                                <div className="flex flex-col items-end">
+                                  <span className="text-success font-bold">
+                                    R$ {totalSharePerEligible.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                  <span className="text-[10px] font-sans font-normal text-on-surface-variant">
+                                    {latestFechamento ? `Ref: ${formatMesLabel(latestFechamento.mes_referencia)}` : "Elegível"}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="flex flex-col items-end">
+                                  <span className="text-on-surface-variant">R$ 0,00</span>
+                                  <span className="text-[10px] font-sans font-normal text-on-surface-variant/75">Inelegível</span>
+                                </div>
+                              )}
                             </td>
                             <td className="py-3.5 pl-2 text-center">
                               <div className="flex gap-1 justify-center">
@@ -3394,50 +3690,94 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
                 {/* Fechamento Mensal Trigger */}
                 <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-4">
-                  <h3 className="text-sm font-semibold tracking-wider uppercase text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
-                    Fechamento Financeiro (70/30)
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold tracking-wider uppercase text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
+                      Fechamento Financeiro (70/30)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => openAdsenseModal()}
+                      className="text-[10px] font-bold px-2.5 py-1 rounded bg-[#E2B042]/15 text-[#E2B042] border border-[#E2B042]/40 hover:bg-[#E2B042]/25 cursor-pointer"
+                    >
+                      Abrir Modal Completo
+                    </button>
+                  </div>
                   <form onSubmit={handleRunClosing} className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div>
                         <label className="block text-[9px] uppercase text-gray-400">Mês Referência</label>
                         <input
-                          type="text"
+                          type="month"
                           required
                           value={closingMonth}
                           onChange={e => setClosingMonth(e.target.value)}
-                          placeholder="AAAA-MM"
                           className="w-full bg-[#111622] border border-gray-800 rounded p-1.5 text-xs text-white focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] uppercase text-gray-400">Receita AdSense</label>
+                        <label className="block text-[9px] uppercase text-gray-400">AdSense Bruto (R$)</label>
                         <input
                           type="number"
+                          step="0.01"
+                          min="0"
                           required
                           value={closingAdsense}
                           onChange={e => setClosingAdsense(e.target.value)}
-                          placeholder="R$"
+                          placeholder="0.00"
+                          className="w-full bg-[#111622] border border-gray-800 rounded p-1.5 text-xs text-white focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] uppercase text-gray-400">Loja Líq. (R$)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={closingLoja}
+                          onChange={e => setClosingLoja(e.target.value)}
+                          placeholder="0.00"
                           className="w-full bg-[#111622] border border-gray-800 rounded p-1.5 text-xs text-white focus:outline-none"
                         />
                       </div>
                     </div>
                     <button
                       type="submit"
-                      className="w-full py-2 bg-[#E2B042] hover:bg-[#D69E2E] text-black text-xs font-bold rounded-lg transition-all"
+                      disabled={savingClosing}
+                      className="w-full py-2 bg-[#E2B042] hover:bg-[#D69E2E] text-black text-xs font-bold rounded-lg transition-all cursor-pointer disabled:opacity-60"
                     >
-                      💰 Executar Fechamento Financeiro
+                      {savingClosing ? "Salvando..." : "💰 Salvar Fechamento & Atualizar Rateio"}
                     </button>
                   </form>
 
-                  {fechamentos.length > 0 && (
+                  {fechamentosOrdenados.length > 0 && (
                     <div className="border-t border-gray-800 pt-3">
                       <h4 className="text-[10px] uppercase text-gray-400 mb-2 font-semibold">Histórico de Fechamentos</h4>
-                      <div className="max-h-24 overflow-y-auto space-y-1.5 text-[9px] font-mono text-gray-300">
-                        {fechamentos.map(f => (
-                          <div key={f.id} className="bg-[#111622] p-1.5 rounded border border-gray-800 flex justify-between">
-                            <span>{f.mes_referencia}: Bruto R$ {f.receita_bruta_adsense}</span>
-                            <span className="text-[#38A169]">Cota R$ {f.valor_por_condomino.toFixed(2)} ({f.qtd_condominos_ativos} at.)</span>
+                      <div className="max-h-36 overflow-y-auto space-y-1.5 text-[10px] font-mono text-gray-300">
+                        {fechamentosOrdenados.map(f => (
+                          <div key={f.id} className="bg-[#111622] p-2 rounded border border-gray-800 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-bold text-white">{formatMesLabel(f.mes_referencia)}</span>
+                              <span className="ml-2 text-gray-400">Bruto R$ {Number(f.receita_bruta_adsense || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                              <span className="ml-2 text-[#38A169]">Cota R$ {Number(f.valor_por_condomino || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} ({f.qtd_condominos_ativos} at.)</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openAdsenseModal(f)}
+                                className="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[#E2B042] cursor-pointer"
+                                title="Editar fechamento"
+                              >
+                                ✏️
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteFechamento(f.id, f.mes_referencia)}
+                                className="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-red-950 text-red-400 cursor-pointer"
+                                title="Excluir fechamento"
+                              >
+                                🗑️
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -3484,6 +3824,213 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
               </div>
             )}
+
+            {/* Modal: Registrar / Atualizar Faturamento Real AdSense & Rateio 70/30 */}
+            {isAdsenseModalOpen && (() => {
+              const previewAdsense = Math.max(0, parseFloat(String(closingAdsense || "0").replace(",", ".")) || 0);
+              const previewLoja = Math.max(0, parseFloat(String(closingLoja || "0").replace(",", ".")) || 0);
+              const previewAdm30 = previewAdsense * 0.30;
+              const previewPartilha70 = previewAdsense * 0.70;
+              const previewLoja70 = previewLoja * 0.70;
+              const previewEligible = Math.max(liveEligibleCount, 0);
+              const previewCotaAdsense = previewEligible > 0 ? previewPartilha70 / previewEligible : 0;
+              const previewCotaTotal = previewEligible > 0 ? (previewPartilha70 + previewLoja70) / previewEligible : 0;
+              const isUpdatingExisting = fechamentosOrdenados.some((f) => f.mes_referencia === closingMonth);
+
+              return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+                  <div className="bg-surface-card border border-outline-variant rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-5">
+                    <div className="flex items-start justify-between gap-3 border-b border-outline-variant pb-3">
+                      <div>
+                        <h3 className="font-display text-lg font-semibold text-on-surface">
+                          {isUpdatingExisting ? "Atualizar Faturamento AdSense" : "Registrar Faturamento AdSense Real"}
+                        </h3>
+                        <p className="text-xs text-on-surface-variant mt-0.5">
+                          Lança o faturamento real do mês, atualiza o gráfico e sincroniza o rateio 70/30 no painel dos criadores.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsAdsenseModalOpen(false)}
+                        className="w-8 h-8 rounded-lg hover:bg-surface-low flex items-center justify-center text-on-surface-variant font-bold cursor-pointer"
+                        aria-label="Fechar modal"
+                      >
+                        ×
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleRunClosing} className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                            Mês de Referência
+                          </label>
+                          <input
+                            type="month"
+                            required
+                            value={closingMonth}
+                            onChange={(e) => {
+                              const nextMes = e.target.value;
+                              setClosingMonth(nextMes);
+                              const existing = fechamentosOrdenados.find((f) => f.mes_referencia === nextMes);
+                              if (existing) {
+                                setClosingAdsense(String(existing.receita_bruta_adsense ?? ""));
+                                setClosingLoja(String(existing.receita_liquida_loja ?? 0));
+                                setClosingObs(existing.observacoes || "");
+                              }
+                            }}
+                            className="w-full bg-surface-low border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:border-primary"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                            Receita Bruta AdSense (R$)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            required
+                            placeholder="Ex: 1250.00"
+                            value={closingAdsense}
+                            onChange={(e) => setClosingAdsense(e.target.value)}
+                            className="w-full bg-surface-low border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface font-mono focus:outline-none focus:border-primary"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                            Receita Líquida Loja POD (R$ • Opcional)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            placeholder="0.00"
+                            value={closingLoja}
+                            onChange={(e) => setClosingLoja(e.target.value)}
+                            className="w-full bg-surface-low border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface font-mono focus:outline-none focus:border-primary"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">
+                            Observação (Opcional)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="Ex: Fechamento YouTube Studio"
+                            value={closingObs}
+                            onChange={(e) => setClosingObs(e.target.value)}
+                            className="w-full bg-surface-low border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:border-primary"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Prévia ao vivo do Split 70/30 */}
+                      <div className="bg-surface-low border border-outline-variant rounded-xl p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold uppercase tracking-wider text-[10px] text-on-surface-variant">
+                            Prévia do Rateio ({formatMesLabel(closingMonth)})
+                          </span>
+                          <span className="text-[11px] font-semibold text-primary">
+                            {previewEligible} condôminos ativos adimplentes
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          <div className="bg-surface-card border border-outline-variant rounded-lg p-2.5">
+                            <span className="text-[10px] text-on-surface-variant block">Retenção ADM (30%)</span>
+                            <span className="font-mono font-bold text-on-surface text-sm">
+                              R$ {previewAdm30.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                          <div className="bg-surface-card border border-outline-variant rounded-lg p-2.5">
+                            <span className="text-[10px] text-on-surface-variant block">Fundo Partilha (70%)</span>
+                            <span className="font-mono font-bold text-amber-700 dark:text-[#E2B042] text-sm">
+                              R$ {(previewPartilha70 + previewLoja70).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                          <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2.5">
+                            <span className="text-[10px] text-emerald-800 dark:text-emerald-300 block font-semibold">Cota / Criador</span>
+                            <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-400 text-sm">
+                              R$ {previewCotaTotal.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                            {previewLoja > 0 && (
+                              <span className="text-[9px] text-emerald-700/80 dark:text-emerald-300/80 block">
+                                AdSense: R$ {previewCotaAdsense.toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setIsAdsenseModalOpen(false)}
+                          className="px-4 py-2 rounded-lg border border-outline-variant text-xs font-semibold text-on-surface hover:bg-surface-low cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingClosing}
+                          className="px-5 py-2 rounded-lg bg-[#E2B042] hover:bg-[#D69E2E] text-slate-950 text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-60 shadow-2xs"
+                        >
+                          {savingClosing
+                            ? "Salvando..."
+                            : isUpdatingExisting
+                              ? "Atualizar Fechamento"
+                              : "Salvar & Publicar Rateio"}
+                        </button>
+                      </div>
+                    </form>
+
+                    {/* Histórico já registrado para edição/exclusão rápida */}
+                    {fechamentosOrdenados.length > 0 && (
+                      <div className="border-t border-outline-variant pt-4 space-y-2">
+                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                          Meses Registrados ({fechamentosOrdenados.length})
+                        </h4>
+                        <div className="max-h-40 overflow-y-auto divide-y divide-outline-variant border border-outline-variant rounded-xl bg-surface-low/50">
+                          {fechamentosOrdenados.map((f) => (
+                            <div key={f.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <span className="font-bold text-on-surface">{formatMesLabel(f.mes_referencia)}</span>
+                                <span className="ml-2 font-mono text-on-surface-variant">
+                                  Bruto: R$ {Number(f.receita_bruta_adsense || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                                </span>
+                                <span className="ml-2 font-mono font-semibold text-success">
+                                  Cota: R$ {Number(f.valor_por_condomino || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} ({f.qtd_condominos_ativos} at.)
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openAdsenseModal(f)}
+                                  className="px-2 py-1 rounded-md text-[11px] font-semibold bg-surface-card border border-outline-variant hover:border-primary cursor-pointer"
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteFechamento(f.id, f.mes_referencia)}
+                                  className="px-2 py-1 rounded-md text-[11px] font-semibold text-error hover:bg-error-container/60 cursor-pointer"
+                                  title="Excluir mês"
+                                >
+                                  🗑️
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
           </div>
         )}
@@ -5210,76 +5757,240 @@ IP: 189.120.45.191 - Timestamp: ${new Date().toLocaleString()}
 
                         </div>
 
-                        {/* Demonstrativo de Receitas e Divisão 70/30 */}
-                        <div className="bg-[#1A1D29] border border-gray-800 p-6 rounded-xl space-y-6">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h4 className="text-sm font-semibold uppercase tracking-wider text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
-                              Demonstrativo de Receitas & Fundo de Partilha (70/30)
-                            </h4>
-                            <span className="text-[10px] text-gray-400 font-mono">
-                              AdSense + Loja Oficial (WooCommerce/Dimona)
-                            </span>
-                          </div>
+                        {/* Demonstrativo de Receitas e Divisão 70/30 (Sincronizado com Dados Reais) */}
+                        {(() => {
+                          const creatorMonthlyShare = isEligible ? totalSharePerEligible : 0;
+                          const creatorAccumulated = isEligible
+                            ? fechamentosOrdenados.reduce((acc, f) => {
+                                const ativos = Number(f.qtd_condominos_ativos || 0);
+                                const cotaAdsense = Number(f.valor_por_condomino || 0);
+                                const cotaLoja =
+                                  ativos > 0 ? (Number(f.receita_liquida_loja || 0) * 0.7) / ativos : 0;
+                                return acc + cotaAdsense + cotaLoja;
+                              }, 0)
+                            : 0;
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                            {/* 1. AdSense Bruto */}
-                            <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
-                              <span className="text-[10px] text-gray-400 block mb-1">1. AdSense Bruto do Canal</span>
-                              <span className="text-lg font-bold font-mono text-white">
-                                R$ {isEligible ? (totalAdsense / (countEligible || 1)).toFixed(2) : "0,00"}
-                              </span>
-                              <span className="text-[9px] text-gray-500 mt-1 block">Receita global de anúncios</span>
-                            </div>
+                          return (
+                            <div className="bg-surface-card border border-outline-variant p-6 rounded-xl space-y-6 shadow-sm">
+                              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-4">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h4 className="text-sm font-bold uppercase tracking-wider text-amber-800 dark:text-[#E2B042] font-[family-name:var(--font-josefin-sans)]">
+                                      Demonstrativo de Receitas &amp; Fundo de Partilha (70/30)
+                                    </h4>
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700/50">
+                                      ✅ Canal Monetizado (4.000h+)
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-on-surface-variant">
+                                    {latestFechamento
+                                      ? `Último fechamento oficial: ${formatMesLabel(latestFechamento.mes_referencia)} • AdSense + Loja Oficial (WooCommerce/Dimona)`
+                                      : "Meta de 4.000 horas alcançada! Os valores reais de rateio serão exibidos aqui assim que o 1º fechamento mensal for publicado."}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={fetchFechamentos}
+                                  className="px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-low hover:bg-surface-container text-xs font-semibold text-on-surface transition-colors cursor-pointer shrink-0"
+                                >
+                                  🔄 Atualizar Rateio
+                                </button>
+                              </div>
 
-                            {/* 2. Faturamento Líquido da Loja */}
-                            <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
-                              <span className="text-[10px] text-gray-400 block mb-1">2. Faturamento Líquido Loja</span>
-                              <span className="text-lg font-bold font-mono text-emerald-400">
-                                R$ {isEligible ? ((latestFechamento?.receita_liquida_loja ?? 0) / (countEligible || 1)).toFixed(2) : "0,00"}
-                              </span>
-                              <span className="text-[9px] text-gray-500 mt-1 block">Pós-Dimona, gateway e cota adm 30%</span>
-                            </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                {/* 1. AdSense Bruto do Canal */}
+                                <div className="bg-surface-low p-4 rounded-xl border border-outline-variant">
+                                  <span className="text-[11px] font-medium text-on-surface-variant block mb-1">
+                                    1. AdSense Bruto do Canal
+                                  </span>
+                                  <span className="text-xl font-bold font-mono text-on-surface tabular-nums block">
+                                    R$ {totalAdsense.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                  <span className="text-[10px] text-on-surface-variant mt-1 block">
+                                    {latestFechamento
+                                      ? `Receita global (${formatMesLabel(latestFechamento.mes_referencia)})`
+                                      : "Receita global de anúncios"}
+                                  </span>
+                                </div>
 
-                            {/* 3. Sua Cota do Fundo (70%) */}
-                            <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
-                              <span className="text-[10px] text-gray-400 block mb-1">3. Sua Cota do Fundo (70%)</span>
-                              <span className="text-lg font-bold font-mono text-purple-400">
-                                R$ {isEligible ? (valuePerEligible + ((latestFechamento?.receita_liquida_loja ?? 0) * 0.70 / (countEligible || 1))).toFixed(2) : "0,00"}
-                              </span>
-                              <span className="text-[9px] text-purple-400/80 mt-1 block">Participação no rateio mútuo</span>
-                            </div>
+                                {/* 2. Fundo de Partilha (70%) */}
+                                <div className="bg-surface-low p-4 rounded-xl border border-outline-variant">
+                                  <span className="text-[11px] font-medium text-on-surface-variant block mb-1">
+                                    2. Fundo de Partilha (70%)
+                                  </span>
+                                  <span className="text-xl font-bold font-mono text-amber-800 dark:text-[#E2B042] tabular-nums block">
+                                    R$ {(fundoPartilha70 + lojaPartilha70).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                  <span className="text-[10px] text-on-surface-variant mt-1 block">
+                                    Dividido entre {countEligible} criadores elegíveis
+                                  </span>
+                                </div>
 
-                            {/* 4. Sua Taxa Mensal */}
-                            <div className="bg-[#111622] p-4 rounded-lg border border-gray-800">
-                              <span className="text-[10px] text-gray-400 block mb-1">4. Taxa Condominial Mensal</span>
-                              <span className="text-lg font-bold font-mono text-yellow-400">R$ 100,00</span>
-                              <span className="text-[9px] text-yellow-500/80 mt-1 block">Vencimento dia 10 (Asaas)</span>
+                                {/* 3. Sua Cota no Rateio */}
+                                <div className={`p-4 rounded-xl border ${
+                                  isEligible
+                                    ? "bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-500/40"
+                                    : "bg-surface-low border-outline-variant"
+                                }`}>
+                                  <span className="text-[11px] font-medium text-on-surface-variant block mb-1">
+                                    3. Sua Cota no Rateio (70%)
+                                  </span>
+                                  <span className={`text-xl font-bold font-mono tabular-nums block ${
+                                    isEligible ? "text-emerald-700 dark:text-emerald-400" : "text-on-surface-variant"
+                                  }`}>
+                                    R$ {creatorMonthlyShare.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                  <span className={`text-[10px] mt-1 block font-medium ${
+                                    isEligible ? "text-emerald-700 dark:text-emerald-300" : "text-error"
+                                  }`}>
+                                    {isEligible
+                                      ? latestFechamento
+                                        ? `Elegível • Repasse PIX (${formatMesLabel(latestFechamento.mes_referencia)})`
+                                        : "Elegível para o próximo fechamento"
+                                      : "Inelegível (regularize pendências)"}
+                                  </span>
+                                </div>
+
+                                {/* 4. Taxa Condominial Mensal */}
+                                <div className="bg-surface-low p-4 rounded-xl border border-outline-variant">
+                                  <span className="text-[11px] font-medium text-on-surface-variant block mb-1">
+                                    4. Taxa Condominial Mensal
+                                  </span>
+                                  <span className="text-xl font-bold font-mono text-on-surface tabular-nums block">
+                                    R$ 100,00
+                                  </span>
+                                  <span className="text-[10px] text-on-surface-variant mt-1 block">
+                                    Vencimento dia 10 (Asaas)
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Memória de Cálculo Oficial */}
+                              <div className="border-t border-outline-variant pt-4 text-xs space-y-2 text-on-surface-variant">
+                                <div className="flex justify-between gap-2">
+                                  <span>(+) Receita Bruta Total AdSense do Canal {latestFechamento ? `(${formatMesLabel(latestFechamento.mes_referencia)})` : ""}:</span>
+                                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                                    R$ {totalAdsense.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span>(-) Retenção Operacional Administração (30% AdSense):</span>
+                                  <span className="font-mono font-semibold text-error tabular-nums">
+                                    - R$ {retencao30.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span>(=) Fundo de Partilha AdSense (70%):</span>
+                                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                                    R$ {fundoPartilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                                {totalLojaLiquida > 0 && (
+                                  <div className="flex justify-between gap-2">
+                                    <span>(+) Fundo de Partilha Loja Oficial (70% de R$ {totalLojaLiquida.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}):</span>
+                                    <span className="font-mono font-semibold text-success tabular-nums">
+                                      + R$ {lojaPartilha70.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between gap-2">
+                                  <span>(÷) Condôminos Ativos &amp; Adimplentes no Rateio:</span>
+                                  <span className="font-mono font-semibold text-on-surface tabular-nums">
+                                    {countEligible} {countEligible === 1 ? "criador" : "criadores"}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between gap-2 font-bold text-on-surface border-t border-outline-variant pt-2.5 text-sm">
+                                  <span>(=) Seu Repasse Proporcional {latestFechamento ? `(${formatMesLabel(latestFechamento.mes_referencia)})` : ""}:</span>
+                                  <span className={`font-mono tabular-nums ${isEligible ? "text-success" : "text-on-surface-variant"}`}>
+                                    R$ {creatorMonthlyShare.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Histórico de Rateios do Criador */}
+                              <div className="border-t border-outline-variant pt-5 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <h5 className="text-xs font-bold uppercase tracking-wider text-on-surface">
+                                    Histórico de Rateios Mensais (AdSense + Loja)
+                                  </h5>
+                                  {fechamentosOrdenados.length > 0 && (
+                                    <span className="text-xs font-mono font-bold text-success">
+                                      Acumulado estimado: R$ {creatorAccumulated.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {fechamentosOrdenados.length === 0 ? (
+                                  <div className="bg-surface-low border border-emerald-500/30 rounded-xl p-4 text-xs text-on-surface-variant flex items-start gap-3">
+                                    <span className="text-lg shrink-0">🎉</span>
+                                    <div>
+                                      <strong className="text-on-surface block mb-0.5">
+                                        Meta de 4.000 horas batida — Canal Monetizado!
+                                      </strong>
+                                      Assim que a administração registrar o 1º fechamento mensal real do AdSense, você acompanhará aqui o histórico completo de faturamento do canal e a sua cota de rateio mês a mês.
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="overflow-x-auto border border-outline-variant rounded-xl">
+                                    <table className="w-full text-left text-xs border-collapse">
+                                      <thead className="bg-surface-low text-on-surface-variant uppercase text-[10px] font-semibold border-b border-outline-variant">
+                                        <tr>
+                                          <th className="py-2.5 px-3">Mês Ref.</th>
+                                          <th className="py-2.5 px-3 text-right">AdSense Bruto Canal</th>
+                                          <th className="py-2.5 px-3 text-right">Fundo Partilha (70%)</th>
+                                          <th className="py-2.5 px-3 text-center">Elegíveis</th>
+                                          <th className="py-2.5 px-3 text-right">Sua Cota</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-outline-variant bg-surface-card">
+                                        {fechamentosOrdenados.slice(0, 12).map((f) => {
+                                          const ativos = Number(f.qtd_condominos_ativos || 0);
+                                          const cotaAdsense = Number(f.valor_por_condomino || 0);
+                                          const cotaLoja =
+                                            ativos > 0 ? (Number(f.receita_liquida_loja || 0) * 0.7) / ativos : 0;
+                                          const cotaTotalMes = isEligible ? cotaAdsense + cotaLoja : 0;
+                                          const fundoTotalMes =
+                                            Number(f.fundo_partilha_70 || 0) + Number(f.receita_liquida_loja || 0) * 0.7;
+
+                                          return (
+                                            <tr key={f.id} className="hover:bg-surface-low/60">
+                                              <td className="py-2.5 px-3 font-semibold text-on-surface">
+                                                {formatMesLabel(f.mes_referencia)}
+                                                {f.observacoes && (
+                                                  <span className="block text-[10px] font-normal text-on-surface-variant truncate max-w-[180px]" title={f.observacoes}>
+                                                    {f.observacoes}
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-on-surface">
+                                                R$ {Number(f.receita_bruta_adsense || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                              </td>
+                                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-on-surface-variant">
+                                                R$ {fundoTotalMes.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                              </td>
+                                              <td className="py-2.5 px-3 text-center font-mono tabular-nums text-on-surface-variant">
+                                                {ativos}
+                                              </td>
+                                              <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums">
+                                                {isEligible ? (
+                                                  <span className="text-success">
+                                                    R$ {cotaTotalMes.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                  </span>
+                                                ) : (
+                                                  <span className="text-on-surface-variant">R$ 0,00</span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          </div>
-     
-                          <div className="border-t border-gray-800 pt-4 text-xs space-y-2 text-gray-400">
-                            <div className="flex justify-between">
-                              <span>Receita Bruta Total AdSense do Canal:</span>
-                              <span className="font-mono text-white">R$ {isEligible ? (totalAdsense / (countEligible || 1)).toFixed(2) : "0,00"}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Faturamento Líquido da Loja Oficial (WooCommerce + Dimona):</span>
-                              <span className="font-mono text-emerald-400">
-                                + R$ {isEligible ? ((latestFechamento?.receita_liquida_loja ?? 0) / (countEligible || 1)).toFixed(2) : "0,00"}
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Desconto Retenção Operacional Adm AdSense (30%):</span>
-                              <span className="font-mono text-red-400">- R$ {isEligible ? ((totalAdsense / (countEligible || 1)) * 0.3).toFixed(2) : "0,00"}</span>
-                            </div>
-                            <div className="flex justify-between font-semibold text-white border-t border-gray-800/50 pt-2">
-                              <span>Repasse Proporcional Estimado ao Criador:</span>
-                              <span className="font-mono text-green-400">
-                                R$ {isEligible ? (valuePerEligible + ((latestFechamento?.receita_liquida_loja ?? 0) * 0.70 / (countEligible || 1))).toFixed(2) : "0,00"}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
+                          );
+                        })()}
 
                       </div>
                     )}

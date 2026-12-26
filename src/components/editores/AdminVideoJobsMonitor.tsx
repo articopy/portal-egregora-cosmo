@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export interface ActiveVideoJobMonitorItem {
@@ -47,6 +47,121 @@ const PROCESSING_SET = new Set([
   "UPLOADING",
 ]);
 
+const DISMISSED_STORAGE_KEY = "egregora_video_job_dismissed_v2";
+const SEEN_SESSION_KEY = "egregora_video_job_seen_session_v2";
+const STORAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
+
+// Estado em memória compartilhado entre remontagens do PortalSidebar ao trocar de tela
+let sharedItems: ActiveVideoJobMonitorItem[] = [];
+let sharedSummary: VideoJobsMonitorSummary = {
+  action_required: 0,
+  processing: 0,
+  failed: 0,
+  total: 0,
+};
+let sharedPrevStatusMap: Map<string, string> = new Map();
+let sharedInitialized = false;
+
+function readTimestampMap(storage: Storage | null, key: string): Record<string, number> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const now = Date.now();
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const ts = Number(v);
+      if (Number.isFinite(ts) && now - ts < STORAGE_TTL_MS) {
+        cleaned[k] = ts;
+      }
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+}
+
+function writeTimestampMap(storage: Storage | null, key: string, map: Record<string, number>) {
+  if (!storage) return;
+  try {
+    const entries = Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 250);
+    storage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // quota ou modo privado
+  }
+}
+
+function getDismissedMap(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  return readTimestampMap(window.localStorage, DISMISSED_STORAGE_KEY);
+}
+
+function markAlertDismissed(alertKeys: string[]) {
+  if (typeof window === "undefined" || alertKeys.length === 0) return;
+  const map = getDismissedMap();
+  const now = Date.now();
+  for (const k of alertKeys) map[k] = now;
+  writeTimestampMap(window.localStorage, DISMISSED_STORAGE_KEY, map);
+}
+
+function getSeenSessionMap(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  return readTimestampMap(window.sessionStorage, SEEN_SESSION_KEY);
+}
+
+function markAlertsSeenInSession(alertKeys: string[]) {
+  if (typeof window === "undefined" || alertKeys.length === 0) return;
+  const map = getSeenSessionMap();
+  const now = Date.now();
+  for (const k of alertKeys) map[k] = now;
+  writeTimestampMap(window.sessionStorage, SEEN_SESSION_KEY, map);
+}
+
+function makeAlertKey(jobId: string, status: string): string {
+  if (status === "AWAITING_PLAN_APPROVAL") return `${jobId}:plan`;
+  if (status === "AWAITING_REVIEW") return `${jobId}:review`;
+  if (status === "FAILED") return `${jobId}:failed`;
+  return `${jobId}:${status}`;
+}
+
+function buildToastForJob(job: ActiveVideoJobMonitorItem): ToastAlert | null {
+  if (job.status === "AWAITING_PLAN_APPROVAL") {
+    return {
+      key: makeAlertKey(job.id, job.status),
+      jobId: job.id,
+      demandaId: job.demanda_edicao_id,
+      kind: "plan",
+      title: "✋ Revisar Cortes, B-Rolls e Letreiros",
+      subtitle: `${job.creator_name} • ${job.demanda_titulo}`,
+    };
+  }
+  if (job.status === "AWAITING_REVIEW") {
+    return {
+      key: makeAlertKey(job.id, job.status),
+      jobId: job.id,
+      demandaId: job.demanda_edicao_id,
+      kind: "review",
+      title: "✅ Vídeo editado pronto para aprovação!",
+      subtitle: `${job.creator_name} • ${job.demanda_titulo}`,
+    };
+  }
+  if (job.status === "FAILED") {
+    return {
+      key: makeAlertKey(job.id, job.status),
+      jobId: job.id,
+      demandaId: job.demanda_edicao_id,
+      kind: "failed",
+      title: "⚠️ Falha na Edição IA",
+      subtitle: `${job.creator_name} • ${job.error_message || job.demanda_titulo}`,
+    };
+  }
+  return null;
+}
+
 function getStatusBadge(status: string): { icon: string; label: string; cls: string } {
   switch (status) {
     case "AWAITING_PLAN_APPROVAL":
@@ -78,25 +193,20 @@ function getStatusBadge(status: string): { icon: string; label: string; cls: str
 
 export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitorProps) {
   const router = useRouter();
-  const [items, setItems] = useState<ActiveVideoJobMonitorItem[]>([]);
-  const [summary, setSummary] = useState<VideoJobsMonitorSummary>({
-    action_required: 0,
-    processing: 0,
-    failed: 0,
-    total: 0,
-  });
+  const [items, setItems] = useState<ActiveVideoJobMonitorItem[]>(() => sharedItems);
+  const [summary, setSummary] = useState<VideoJobsMonitorSummary>(() => sharedSummary);
   const [expanded, setExpanded] = useState(false);
   const [toasts, setToasts] = useState<ToastAlert[]>([]);
   const [notifPermission, setNotifPermission] = useState<string>("default");
 
-  const prevStatusMapRef = useRef<Map<string, string>>(new Map());
-  const initializedRef = useRef(false);
-
   useEffect(() => {
+    if (sharedSummary.total > 0) {
+      onSummaryChange?.(sharedSummary);
+    }
     if (typeof window !== "undefined" && "Notification" in window) {
       setNotifPermission(Notification.permission);
     }
-  }, []);
+  }, [onSummaryChange]);
 
   const triggerBrowserNotification = useCallback((alert: ToastAlert) => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -109,6 +219,7 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
       });
       n.onclick = () => {
         window.focus();
+        markAlertDismissed([alert.key]);
         window.location.href = `/gestao-editores?openJob=${encodeURIComponent(alert.jobId)}&openDemanda=${encodeURIComponent(alert.demandaId)}`;
       };
     } catch {
@@ -133,68 +244,73 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
         total: nextItems.length,
       };
 
+      sharedItems = nextItems;
+      sharedSummary = nextSummary;
       setItems(nextItems);
       setSummary(nextSummary);
       onSummaryChange?.(nextSummary);
 
-      // Detecta transições de estado que exigem interação do admin
-      const prevMap = prevStatusMapRef.current;
+      const dismissedMap = getDismissedMap();
+      const seenSessionMap = getSeenSessionMap();
+
+      // Chaves ainda realmente ativas no servidor (para remover toasts de jobs já aprovados/encerrados)
+      const activeAlertKeys = new Set<string>();
+      for (const job of nextItems) {
+        if (
+          job.status === "AWAITING_PLAN_APPROVAL" ||
+          job.status === "AWAITING_REVIEW" ||
+          job.status === "FAILED"
+        ) {
+          activeAlertKeys.add(makeAlertKey(job.id, job.status));
+        }
+      }
+
+      // Detecta apenas alertas genuinamente novos (não dispensados e não exibidos nesta sessão)
       const newAlerts: ToastAlert[] = [];
 
       for (const job of nextItems) {
-        const prevStatus = prevMap.get(job.id);
-        const transitioned = initializedRef.current && prevStatus !== job.status;
-        const firstLoadActionNeeded =
-          !initializedRef.current &&
-          ["AWAITING_PLAN_APPROVAL", "AWAITING_REVIEW"].includes(job.status);
+        const prevStatus = sharedPrevStatusMap.get(job.id);
+        const transitioned = sharedInitialized && prevStatus !== job.status;
+        const firstSessionDiscovery =
+          !sharedInitialized &&
+          (job.status === "AWAITING_PLAN_APPROVAL" || job.status === "AWAITING_REVIEW");
 
-        if (transitioned || firstLoadActionNeeded) {
-          if (job.status === "AWAITING_PLAN_APPROVAL") {
-            newAlerts.push({
-              key: `${job.id}:plan`,
-              jobId: job.id,
-              demandaId: job.demanda_edicao_id,
-              kind: "plan",
-              title: "✋ Revisar Cortes, B-Rolls e Letreiros",
-              subtitle: `${job.creator_name} • ${job.demanda_titulo}`,
-            });
-          } else if (job.status === "AWAITING_REVIEW") {
-            newAlerts.push({
-              key: `${job.id}:review`,
-              jobId: job.id,
-              demandaId: job.demanda_edicao_id,
-              kind: "review",
-              title: "✅ Vídeo editado pronto para aprovação!",
-              subtitle: `${job.creator_name} • ${job.demanda_titulo}`,
-            });
-          } else if (transitioned && job.status === "FAILED") {
-            newAlerts.push({
-              key: `${job.id}:failed`,
-              jobId: job.id,
-              demandaId: job.demanda_edicao_id,
-              kind: "failed",
-              title: "⚠️ Falha na Edição IA",
-              subtitle: `${job.creator_name} • ${job.error_message || job.demanda_titulo}`,
-            });
-          }
-        }
+        if (!transitioned && !firstSessionDiscovery) continue;
+
+        const alert = buildToastForJob(job);
+        if (!alert) continue;
+
+        // Se o usuário já dispensou/abriu este alerta antes, nunca exibe novamente
+        if (dismissedMap[alert.key]) continue;
+        // Se já foi exibido nesta sessão e não houve transição real de estado agora, não repete ao trocar de tela
+        if (!transitioned && seenSessionMap[alert.key]) continue;
+
+        newAlerts.push(alert);
       }
 
       const nextMap = new Map<string, string>();
       for (const job of nextItems) nextMap.set(job.id, job.status);
-      prevStatusMapRef.current = nextMap;
-      initializedRef.current = true;
+      sharedPrevStatusMap = nextMap;
+      sharedInitialized = true;
 
       if (newAlerts.length > 0) {
-        setToasts((curr) => {
-          const existingKeys = new Set(curr.map((c) => c.key));
-          const unique = newAlerts.filter((a) => !existingKeys.has(a.key));
-          if (unique.length > 0 && document.hidden) {
-            unique.forEach(triggerBrowserNotification);
-          }
-          return [...unique, ...curr].slice(0, 4);
-        });
+        markAlertsSeenInSession(newAlerts.map((a) => a.key));
       }
+
+      setToasts((curr) => {
+        // Remove toasts de jobs que já foram aprovados, rejeitados ou dispensados
+        const stillValid = curr.filter(
+          (t) => activeAlertKeys.has(t.key) && !dismissedMap[t.key]
+        );
+        if (newAlerts.length === 0) return stillValid;
+
+        const existingKeys = new Set(stillValid.map((c) => c.key));
+        const unique = newAlerts.filter((a) => !existingKeys.has(a.key));
+        if (unique.length > 0 && document.hidden) {
+          unique.forEach(triggerBrowserNotification);
+        }
+        return [...unique, ...stillValid].slice(0, 3);
+      });
     } catch {
       // silencioso no polling global
     }
@@ -218,8 +334,25 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
     };
   }, [fetchActiveJobs]);
 
-  const openJobInEditors = (jobId: string, demandaId: string) => {
+  const dismissToast = (key: string) => {
+    markAlertDismissed([key]);
+    setToasts((curr) => curr.filter((x) => x.key !== key));
+  };
+
+  const dismissAllToasts = () => {
+    markAlertDismissed(toasts.map((t) => t.key));
+    setToasts([]);
+  };
+
+  const openJobInEditors = (jobId: string, demandaId: string, status?: string) => {
     setExpanded(false);
+    const keysToDismiss = toasts.filter((t) => t.jobId === jobId).map((t) => t.key);
+    if (status) {
+      keysToDismiss.push(makeAlertKey(jobId, status));
+    } else {
+      keysToDismiss.push(`${jobId}:plan`, `${jobId}:review`, `${jobId}:failed`);
+    }
+    markAlertDismissed(keysToDismiss);
     setToasts((curr) => curr.filter((t) => t.jobId !== jobId));
     router.push(
       `/gestao-editores?openJob=${encodeURIComponent(jobId)}&openDemanda=${encodeURIComponent(demandaId)}`
@@ -238,8 +371,29 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
 
   if (summary.total === 0 && toasts.length === 0) return null;
 
+  const pillLabel =
+    summary.action_required > 0
+      ? `${summary.action_required} ${summary.action_required === 1 ? "edição aguarda você" : "edições aguardam você"}`
+      : summary.processing > 0
+        ? `${summary.processing} ${summary.processing === 1 ? "edição IA rodando" : "edições IA rodando"}`
+        : `${summary.failed} ${summary.failed === 1 ? "falha na edição IA" : "falhas na edição IA"}`;
+
+  const pillIcon =
+    summary.action_required > 0 ? "✋" : summary.processing > 0 ? "🤖" : "⚠️";
+
   return (
     <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none print:hidden">
+      {/* Botão para dispensar múltiplos toasts de uma vez */}
+      {toasts.length > 1 && (
+        <button
+          type="button"
+          onClick={dismissAllToasts}
+          className="pointer-events-auto px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--surface-card,#ffffff)] text-[var(--on-surface-variant,#555)] border border-[var(--outline-variant,#d8dae8)] shadow hover:bg-[var(--surface-low,#f3f2fe)] cursor-pointer"
+        >
+          Dispensar todos ({toasts.length}) ×
+        </button>
+      )}
+
       {/* Toasts de alerta para etapas que exigem interação do Admin */}
       {toasts.map((t) => (
         <div
@@ -261,9 +415,10 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
             </div>
             <button
               type="button"
-              onClick={() => setToasts((curr) => curr.filter((x) => x.key !== t.key))}
-              className="w-6 h-6 rounded-md hover:bg-black/10 flex items-center justify-center text-sm font-bold shrink-0"
+              onClick={() => dismissToast(t.key)}
+              className="w-6 h-6 rounded-md hover:bg-black/10 flex items-center justify-center text-sm font-bold shrink-0 cursor-pointer"
               aria-label="Dispensar alerta"
+              title="Dispensar notificação"
             >
               ×
             </button>
@@ -271,7 +426,17 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
           <div className="flex items-center gap-2 mt-2.5">
             <button
               type="button"
-              onClick={() => openJobInEditors(t.jobId, t.demandaId)}
+              onClick={() =>
+                openJobInEditors(
+                  t.jobId,
+                  t.demandaId,
+                  t.kind === "plan"
+                    ? "AWAITING_PLAN_APPROVAL"
+                    : t.kind === "review"
+                      ? "AWAITING_REVIEW"
+                      : "FAILED"
+                )
+              }
               className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
                 t.kind === "plan"
                   ? "bg-[#E2B042] text-[#111622] hover:brightness-95"
@@ -285,6 +450,13 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
                 : t.kind === "review"
                   ? "Assistir e Aprovar"
                   : "Ver Detalhe"}
+            </button>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.key)}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold opacity-75 hover:opacity-100 hover:bg-black/5 cursor-pointer"
+            >
+              Dispensar
             </button>
           </div>
         </div>
@@ -302,7 +474,7 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
                   <button
                     type="button"
                     onClick={requestBrowserNotifs}
-                    className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#0035B9]/10 text-[#0035B9] hover:bg-[#0035B9]/20"
+                    className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#0035B9]/10 text-[#0035B9] hover:bg-[#0035B9]/20 cursor-pointer"
                     title="Ativar avisos do navegador quando estiver em outra aba"
                   >
                     🔔 Ativar avisos
@@ -311,7 +483,7 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
               <button
                 type="button"
                 onClick={() => setExpanded(false)}
-                className="w-6 h-6 rounded-md hover:bg-black/10 text-sm font-bold"
+                className="w-6 h-6 rounded-md hover:bg-black/10 text-sm font-bold cursor-pointer"
               >
                 ×
               </button>
@@ -325,7 +497,7 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
                 <button
                   key={job.id}
                   type="button"
-                  onClick={() => openJobInEditors(job.id, job.demanda_edicao_id)}
+                  onClick={() => openJobInEditors(job.id, job.demanda_edicao_id, job.status)}
                   className="w-full text-left px-3.5 py-2.5 hover:bg-black/5 transition space-y-1.5 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -365,15 +537,13 @@ export function AdminVideoJobsMonitor({ onSummaryChange }: AdminVideoJobsMonitor
           className={`pointer-events-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-full border shadow-lg text-xs font-bold transition cursor-pointer ${
             summary.action_required > 0
               ? "bg-[#E2B042] text-[#111622] border-[#b78921] hover:brightness-95"
-              : "bg-[var(--surface-card,#ffffff)] text-[var(--on-surface,#1a1b23)] border-[var(--outline-variant,#d8dae8)] hover:bg-[var(--surface-low,#f3f2fe)]"
+              : summary.processing > 0
+                ? "bg-[var(--surface-card,#ffffff)] text-[var(--on-surface,#1a1b23)] border-[var(--outline-variant,#d8dae8)] hover:bg-[var(--surface-low,#f3f2fe)]"
+                : "bg-red-50 dark:bg-red-950/80 text-red-800 dark:text-red-200 border-red-300 dark:border-red-700 hover:brightness-95"
           }`}
         >
-          <span>{summary.action_required > 0 ? "✋" : "🤖"}</span>
-          <span>
-            {summary.action_required > 0
-              ? `${summary.action_required} ${summary.action_required === 1 ? "edição aguarda você" : "edições aguardam você"}`
-              : `${summary.processing} ${summary.processing === 1 ? "edição IA rodando" : "edições IA rodando"}`}
-          </span>
+          <span>{pillIcon}</span>
+          <span>{pillLabel}</span>
           {summary.action_required > 0 && summary.processing > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-black/15 text-[10px]">
               +{summary.processing} rodando

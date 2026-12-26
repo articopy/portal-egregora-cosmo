@@ -131,6 +131,16 @@ export async function ensureMysqlSchema(): Promise<void> {
             column: "source_drive_files_json",
             ddl: "ALTER TABLE `video_edit_jobs` ADD COLUMN `source_drive_files_json` JSON DEFAULT NULL AFTER `source_drive_file_name`",
           },
+          {
+            table: "fechamentos_financeiros",
+            column: "receita_liquida_loja",
+            ddl: "ALTER TABLE `fechamentos_financeiros` ADD COLUMN `receita_liquida_loja` DOUBLE NOT NULL DEFAULT 0 AFTER `receita_bruta_adsense`",
+          },
+          {
+            table: "fechamentos_financeiros",
+            column: "observacoes",
+            ddl: "ALTER TABLE `fechamentos_financeiros` ADD COLUMN `observacoes` TEXT DEFAULT NULL AFTER `qtd_condominos_ativos`",
+          },
         ];
 
         for (const col of incrementalColumns) {

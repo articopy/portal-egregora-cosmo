@@ -37,6 +37,41 @@ export async function GET(request: Request) {
     const scope = (searchParams.get("scope") || "").trim();
 
     if (scope === "active_monitor") {
+      // Auto-reconcilia jobs legados presos em AWAITING_REVIEW / AWAITING_PLAN_APPROVAL
+      // cuja demanda já foi aprovada/finalizada ou substituída por uma edição mais recente.
+      try {
+        const nowSql = toMysqlDatetime(new Date());
+        await execute(
+          `UPDATE video_edit_jobs j
+           LEFT JOIN demandas_edicao d ON d.id = j.demanda_edicao_id
+           SET j.status = 'APPROVED',
+               j.progress_pct = 100,
+               j.progress_label = 'Aprovado pela Gestão',
+               j.approved_at = COALESCE(j.approved_at, ?),
+               j.updated_at = ?
+           WHERE j.status IN ('AWAITING_REVIEW', 'AWAITING_PLAN_APPROVAL')
+             AND (
+               d.id IS NULL
+               OR d.status IN ('PRONTO_PUBLICACAO', 'PUBLICADO')
+               OR COALESCE(d.check_aprovado_criador, 0) = 1
+             )`,
+          [nowSql, nowSql]
+        );
+        await execute(
+          `UPDATE video_edit_jobs j
+           INNER JOIN demandas_edicao d ON d.id = j.demanda_edicao_id
+           SET j.status = 'SUPERSEDED',
+               j.progress_label = 'Substituído por edição mais recente',
+               j.updated_at = ?
+           WHERE j.status IN ('AWAITING_REVIEW', 'AWAITING_PLAN_APPROVAL')
+             AND d.active_edit_job_id IS NOT NULL
+             AND d.active_edit_job_id <> j.id`,
+          [nowSql]
+        );
+      } catch (reconcileErr) {
+        console.warn("[GET /api/admin/video-jobs active_monitor] Aviso ao reconciliar jobs:", reconcileErr);
+      }
+
       const rows = await query<any>(
         `SELECT j.id, j.demanda_edicao_id, j.condomino_id, j.mode, j.format,
                 j.status, j.progress_pct, j.progress_label, j.source_drive_file_name,
@@ -44,13 +79,20 @@ export async function GET(request: Request) {
                 d.titulo AS demanda_titulo,
                 c.nome_comercial AS creator_name
          FROM video_edit_jobs j
-         LEFT JOIN demandas_edicao d ON d.id = j.demanda_edicao_id
+         INNER JOIN demandas_edicao d ON d.id = j.demanda_edicao_id
          LEFT JOIN condominos c ON c.id = j.condomino_id
-         WHERE j.status IN (
-           'QUEUED', 'DOWNLOADING', 'TRANSCRIBING', 'PLANNING',
-           'AWAITING_PLAN_APPROVAL', 'RENDERING', 'UPLOADING', 'AWAITING_REVIEW'
+         WHERE (
+           j.status IN (
+             'QUEUED', 'DOWNLOADING', 'TRANSCRIBING', 'PLANNING',
+             'AWAITING_PLAN_APPROVAL', 'RENDERING', 'UPLOADING', 'AWAITING_REVIEW'
+           )
+           OR (j.status = 'FAILED' AND j.updated_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR))
          )
-            OR (j.status = 'FAILED' AND j.updated_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR))
+           AND (d.active_edit_job_id IS NULL OR d.active_edit_job_id = j.id)
+           AND (
+             j.status NOT IN ('AWAITING_REVIEW', 'AWAITING_PLAN_APPROVAL')
+             OR (d.status NOT IN ('PRONTO_PUBLICACAO', 'PUBLICADO') AND COALESCE(d.check_aprovado_criador, 0) = 0)
+           )
          ORDER BY
            CASE
              WHEN j.status IN ('AWAITING_PLAN_APPROVAL', 'AWAITING_REVIEW') THEN 0
@@ -316,6 +358,17 @@ export async function POST(request: Request) {
 
     const jobId = newId();
     const nowSql = toMysqlDatetime(new Date());
+
+    // Encerra revisões pendentes antigas desta mesma demanda para evitar notificações fantasmas
+    await execute(
+      `UPDATE video_edit_jobs
+       SET status = 'SUPERSEDED',
+           progress_label = 'Substituído por nova edição IA',
+           updated_at = ?
+       WHERE demanda_edicao_id = ?
+         AND status IN ('AWAITING_REVIEW', 'AWAITING_PLAN_APPROVAL')`,
+      [nowSql, demandaId]
+    ).catch(() => {});
 
     await execute(
       `INSERT INTO video_edit_jobs

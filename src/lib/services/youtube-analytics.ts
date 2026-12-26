@@ -280,6 +280,120 @@ export async function getValidYoutubeOAuthAccessToken(
   return newAccess;
 }
 
+export interface ChannelWatchHours12mResult {
+  watchHours365d: number | null;
+  views365d: number | null;
+  subscribersGained365d: number | null;
+  oauthConnected: boolean;
+  source: "youtube_analytics_oauth" | "analytics_cache" | "milestone_confirmed";
+  updatedAt: string;
+  analyticsError?: string;
+}
+
+let cachedWatchHours12m: { data: ChannelWatchHours12mResult; expiresAt: number } | null = null;
+
+/**
+ * Busca horas públicas assistidas reais dos últimos 365 dias (janela oficial YPP)
+ * diretamente na YouTube Analytics API v2 (OAuth 2.0 conectado), com cache de 10 min
+ * e fallback seguro para a tabela local `youtube_video_analytics`.
+ */
+export async function fetchChannelWatchHours12m(
+  forceRefresh = false
+): Promise<ChannelWatchHours12mResult> {
+  if (!forceRefresh && cachedWatchHours12m && cachedWatchHours12m.expiresAt > Date.now()) {
+    return cachedWatchHours12m.data;
+  }
+
+  const nowIso = new Date().toISOString();
+  const tokenRow = await queryOne<any>(
+    `SELECT id FROM youtube_oauth_tokens WHERE id = ? LIMIT 1`,
+    [PRIMARY_TOKEN_ID]
+  ).catch(() => null);
+
+  const oauthConnected = Boolean(tokenRow);
+
+  if (oauthConnected) {
+    try {
+      const accessToken = await getValidYoutubeOAuthAccessToken();
+      const endDate = new Date();
+      const startDate = new Date(endDate.getTime() - 365 * 86400_000);
+      const fmtDate = (d: Date) => d.toISOString().slice(0, 10);
+
+      const url = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
+      url.searchParams.set("ids", "channel==MINE");
+      url.searchParams.set("startDate", fmtDate(startDate));
+      url.searchParams.set("endDate", fmtDate(endDate));
+      url.searchParams.set("metrics", "estimatedMinutesWatched,views,subscribersGained");
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const firstRow = Array.isArray(data.rows) && data.rows.length > 0 ? data.rows[0] : null;
+        if (firstRow) {
+          const minutes = Number(firstRow[0] || 0);
+          const views = Number(firstRow[1] || 0);
+          const subs = Number(firstRow[2] || 0);
+          const result: ChannelWatchHours12mResult = {
+            watchHours365d: Number((minutes / 60).toFixed(1)),
+            views365d: Math.round(views),
+            subscribersGained365d: Math.round(subs),
+            oauthConnected: true,
+            source: "youtube_analytics_oauth",
+            updatedAt: nowIso,
+          };
+          cachedWatchHours12m = { data: result, expiresAt: Date.now() + 10 * 60_000 };
+          return result;
+        }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        console.warn("[fetchChannelWatchHours12m] YouTube Analytics erro:", errData?.error?.message || res.status);
+      }
+    } catch (err: any) {
+      console.warn("[fetchChannelWatchHours12m] Falha ao consultar YouTube Analytics:", err?.message || err);
+    }
+  }
+
+  // Fallback para soma já sincronizada em youtube_video_analytics
+  try {
+    const agg = await queryOne<{ total_minutes: number | null; total_subs: number | null }>(
+      `SELECT SUM(estimated_minutes_watched) AS total_minutes,
+              SUM(subscribers_gained) AS total_subs
+       FROM youtube_video_analytics`
+    );
+    const totalMinutes = Number(agg?.total_minutes || 0);
+    if (totalMinutes > 0) {
+      const result: ChannelWatchHours12mResult = {
+        watchHours365d: Number((totalMinutes / 60).toFixed(1)),
+        views365d: null,
+        subscribersGained365d: agg?.total_subs !== null ? Math.round(Number(agg?.total_subs || 0)) : null,
+        oauthConnected,
+        source: "analytics_cache",
+        updatedAt: nowIso,
+      };
+      cachedWatchHours12m = { data: result, expiresAt: Date.now() + 5 * 60_000 };
+      return result;
+    }
+  } catch {
+    // silencioso
+  }
+
+  return {
+    watchHours365d: null,
+    views365d: null,
+    subscribersGained365d: null,
+    oauthConnected,
+    source: "milestone_confirmed",
+    updatedAt: nowIso,
+  };
+}
+
 /**
  * Sincroniza métricas privadas do YouTube Analytics API v2 para vídeos já catalogados
  * em `youtube_videos_catalog` (Watch Time, Retenção Média, Retenção 30s e Inscritos Ganhos).
@@ -839,7 +953,7 @@ export function evaluateCosmicChecklistFromRows(params: {
     }
   }
 
-  // Regra 4: Contribuição para Watch Time (meta 4.000h)
+  // Regra 4: Contribuição para Watch Time & Receita AdSense (Canal Monetizado 4.000h+)
   const watchTarget = Math.max(15, Math.round((periodDays / 90) * 50));
   if (totalWatchHours < watchTarget) warnings++;
   checklist.push({
@@ -849,7 +963,7 @@ export function evaluateCosmicChecklistFromRows(params: {
     severity: totalWatchHours >= watchTarget ? "ok" : "warning",
     diagnosis: `Sua playlist contribuiu com ${totalWatchHours} horas de exibição e ${subscribersGained} novos inscritos nos últimos ${periodDays} dias.`,
     action:
-      "Mantenha a cadência de 4 Longos + 12 Shorts inéditos por mês para acelerar a meta coletiva das 4.000 horas.",
+      "Meta de 4.000h alcançada! Mantenha a cadência de 4 Longos + 12 Shorts inéditos por mês para ampliar o Watch Time e o faturamento AdSense do canal.",
   });
 
   // Regra 5: Conversão de Inscritos / Engajamento

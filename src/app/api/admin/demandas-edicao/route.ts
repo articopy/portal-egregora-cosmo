@@ -335,7 +335,28 @@ export async function PUT(req: Request) {
     }
     const demanda = formatDemandaRow(row);
 
-    // Sincronizar status com pautas_v2 e registrar disponibilidade no Otimizador YouTube quando finalizada na edição
+    // Sincronizar status com pautas_v2, encerrar jobs IA pendentes e registrar disponibilidade no Otimizador YouTube quando finalizada na edição
+    if (effectiveStatus === "PRONTO_PUBLICACAO" || effectiveStatus === "PUBLICADO" || chkAprov === true) {
+      try {
+        const nowSql = toMysqlDatetime(new Date());
+        // Marca jobs IA em revisão como APPROVED para que não voltem a notificar o admin
+        await execute(
+          `UPDATE video_edit_jobs
+           SET status = 'APPROVED',
+               progress_pct = 100,
+               progress_label = 'Aprovado pela Gestão',
+               approved_by = COALESCE(approved_by, ?),
+               approved_at = COALESCE(approved_at, ?),
+               updated_at = ?
+           WHERE demanda_edicao_id = ?
+             AND status IN ('AWAITING_REVIEW', 'AWAITING_PLAN_APPROVAL')`,
+          [user?.email || "admin", nowSql, nowSql, id]
+        );
+      } catch (jobSyncErr) {
+        console.warn("[API Demandas] Falha ao sincronizar aprovação em video_edit_jobs:", jobSyncErr);
+      }
+    }
+
     if (effectiveStatus === "PRONTO_PUBLICACAO" || effectiveStatus === "PUBLICADO") {
       try {
         const nowSql = toMysqlDatetime(new Date());

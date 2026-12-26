@@ -125,10 +125,12 @@ CREATE TABLE IF NOT EXISTS `fechamentos_financeiros` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `mes_referencia` VARCHAR(7) NOT NULL,
   `receita_bruta_adsense` DOUBLE NOT NULL,
+  `receita_liquida_loja` DOUBLE NOT NULL DEFAULT 0,
   `retencao_adm_30` DOUBLE NOT NULL,
   `fundo_partilha_70` DOUBLE NOT NULL,
   `valor_por_condomino` DOUBLE NOT NULL,
   `qtd_condominos_ativos` INT NOT NULL,
+  `observacoes` TEXT DEFAULT NULL,
   `data_fechamento` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   KEY `idx_fechamentos_mes` (`mes_referencia`)

@@ -550,6 +550,7 @@ export default function GestaoEditoresPage() {
         if (selectedDemanda && selectedDemanda.id === atualizada.id) {
           setSelectedDemanda(atualizada);
         }
+        window.dispatchEvent(new Event("egregora:video-jobs-refresh"));
         showToast("Checks de entrega atualizados com sucesso!");
       }
     } catch (err) {
@@ -573,6 +574,7 @@ export default function GestaoEditoresPage() {
       if (res.ok) {
         const atualizada = await res.json();
         setDemandas(demandas.map((d) => (d.id === atualizada.id ? atualizada : d)));
+        window.dispatchEvent(new Event("egregora:video-jobs-refresh"));
         showToast(`Status alterado para: ${novoStatus.replace("_", " ")}`);
       }
     } catch (err) {
